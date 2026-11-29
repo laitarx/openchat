@@ -27,7 +27,7 @@ export function formatTranscript(input: { title: string; messages: readonly Sess
 }
 
 export async function fetchTranscript(api: Pick<ServerApi, "session" | "message">, sessionID: string, signal: AbortSignal, ar = false) {
-  const options = () => ({ mediaRefs: true as const, signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]) })
+  const options = () => ({ signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]) })
   const info = await api.session.get({ sessionID }, { signal: options().signal })
   const messages: SessionMessageInfo[] = []
   const seen = new Set<string>()

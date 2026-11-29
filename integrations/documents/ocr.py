@@ -56,14 +56,20 @@ def pdf_text(path: Path, first_page: int, pages: int, language: str) -> dict:
         count = min(pages, len(document) - first_page + 1)
         output = []
         for index in range(first_page - 1, first_page - 1 + count):
-            with document[index] as page:
+            page = document[index]
+            try:
                 width, height = page.get_size()
                 if not all(math.isfinite(v) and 0 < v <= 10000 for v in (width, height)):
                     raise ValueError("Unsupported PDF page size")
                 scale = min(2.5, math.sqrt((MAX_PIXELS - 100_000) / (width * height)))
-                with page.render(scale=scale) as bitmap:
+                bitmap = page.render(scale=scale)
+                try:
                     image = bitmap.to_pil()
                     output.append(f"[Page {index + 1}]\n" + recognize(image, language))
+                finally:
+                    bitmap.close()
+            finally:
+                page.close()
         text = "\n\n".join(output)
         return {"file": path.name, "text": text[:MAX_TEXT], "truncated": len(text) > MAX_TEXT,
                 "pages": count, "next_page": first_page + count if first_page + count <= len(document) else None,
