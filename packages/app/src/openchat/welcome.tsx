@@ -16,6 +16,7 @@ const copy = {
     suggestions: [
       { label: "Create a calculator", prompt: "Create an interactive calculator as a fenced openchat-calculator JSON block with title, optional unit, operation (add, subtract, multiply, divide, percentOf, or percentChange), left and right objects with label and numeric value. Choose the appropriate operation; explain assumptions, do not invent unknown values. Task: " },
       { label: "Visualize data", prompt: "Present the following data using a fenced openchat-chart block containing only JSON with title, optional unit, and data array of {label,value} entries (finite numbers, at most 30). Do not invent data. Data: " },
+      { label: "Create a practice quiz", prompt: "Create a practice quiz in a fenced openchat-quiz JSON block with title and questions (1–10), each containing question, options (2–5 distinct strings), correct (zero-based index), and optional explanation. Verify each answer. Topic: " },
       { label: "Learn something", prompt: "Explain this topic step by step: " },
       { label: "Write an editable draft", prompt: "Write an editable draft for the following task. Return a fenced openchat-writing JSON block with title, format (text or markdown), and text containing the complete draft. Do not invent facts. Task: " },
       { label: "Review code", prompt: "Review the relevant code and suggest improvements. Do not change files yet." },
@@ -34,6 +35,7 @@ const copy = {
     suggestions: [
       { label: "إنشاء حاسبة", prompt: "أنشئ حاسبة تفاعلية باستخدام كتلة openchat-calculator بصيغة JSON مع title وunit اختياري وoperation من add أو subtract أو multiply أو divide أو percentOf أو percentChange وكائنين left وright لكل منهما label وvalue رقمي. اختر العملية المناسبة ووضح الافتراضات. المطلوب: " },
       { label: "رسم البيانات", prompt: "اعرض البيانات التالية في كتلة كود openchat-chart تحتوي JSON فقط مع title وunit اختياري ومصفوفة data من عناصر label وvalue (أعداد منتهية وبحد أقصى 30 عنصرًا). لا تختلق البيانات. البيانات: " },
+      { label: "اختبار تفاعلي", prompt: "أنشئ اختبارًا تدريبيًا في كتلة openchat-quiz بصيغة JSON تحتوي title وquestions (من 1 إلى 10)، لكل سؤال question وoptions (من خيارين إلى خمسة خيارات مختلفة) وcorrect (رقم الخيار يبدأ من الصفر) وexplanation اختياري. تحقق من صحة الإجابات. الموضوع: " },
       { label: "تعلم شيئًا جديدًا", prompt: "اشرح لي هذا الموضوع خطوة بخطوة: " },
       { label: "كتابة مسودة قابلة للتحرير", prompt: "اكتب مسودة قابلة للتحرير للمطلوب التالي. أعد كتلة openchat-writing بصيغة JSON تتضمن title وformat (text أو markdown) وtext بالنص الكامل. لا تختلق الحقائق. المطلوب: " },
       { label: "مراجعة الكود", prompt: "راجع الكود المعني واقترح تحسينات دون تعديل الملفات الآن." },

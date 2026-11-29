@@ -72,7 +72,7 @@ export function collectOutputFiles(sessionID: string, messages: readonly Session
 export async function fetchOutputFiles(api: Pick<ServerApi, "session" | "message">, sessionID: string, signal: AbortSignal) {
   const options = () => ({ signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]) })
   const info = await api.session.get({ sessionID }, options())
-  const revertID = info.revert?.messageID
+  const revertID = info.revert?.messageID ?? undefined
   let files: OutputFile[] = []
   let cursor: string | undefined
   const seen = new Set<string>()

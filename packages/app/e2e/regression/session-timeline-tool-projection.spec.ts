@@ -269,3 +269,18 @@ test("OpenChat: searchable file history includes actual user attachment bytes", 
   expect(file.suggestedFilename()).toBe("input.txt")
   expect(await readFile((await file.path())!, "utf8")).toBe("My attached text")
 })
+
+test("OpenChat: interactive quiz grades answers locally and resets", async ({ page }) => {
+  const quiz = { title: "Quick quiz", questions: [{question:"Two plus two?",options:["3","4"],correct:1,explanation:"2 + 2 = 4"},{question:"Largest number?",options:["9","5"],correct:0}] }
+  await setupTimeline(page, { locale: "en", messages: [userMessage(), assistantMessage([textPart("prt_quiz", "~~~openchat-quiz\n" + JSON.stringify(quiz) + "\n~~~")])] })
+  const section = page.getByRole("region", { name: "Quick quiz" })
+  await expect(section.getByRole("button", {name:"Grade quiz"})).toBeDisabled()
+  await section.getByRole("radio", {name:"4", exact:true}).check()
+  await section.getByRole("radio", {name:"5", exact:true}).check()
+  await section.getByRole("button", {name:"Grade quiz"}).click()
+  await expect(section.getByRole("status")).toHaveText("Score: 1/2")
+  await expect(section.getByText("Correct answer: 9")).toBeVisible()
+  await section.getByRole("button", {name:"Try again"}).click()
+  await expect(section.getByRole("button", {name:"Grade quiz"})).toBeDisabled()
+  await expect(section.getByRole("radio", {name:"4", exact:true})).not.toBeChecked()
+})

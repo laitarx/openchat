@@ -3,7 +3,7 @@
 OpenChat is an independent, conversation-first fork of OpenCode, not an OpenAI product.
 Keep the upstream MIT license, attribution and provider authentication intact.
 
-## Current preview (0.9 development)
+## Current preview (0.10 development)
 
 The fork now enables its conversation-first interface by default. Use `VITE_OPENCHAT_CHAT_HOME=0` to build the original interface for comparison. The Arabic/English new-chat landing has a responsive rounded composer, draft-only suggestions, shortcuts to the real free-model picker, provider connection, full model catalog and usage dialog. New settings default to a vertical sidebar with New conversation, Sessions, Search, Automations and Settings actions. Existing saved layout choices are preserved.
 
@@ -141,3 +141,5 @@ Use small PRs targeting dev; preserve an upstream baseline and periodically merg
 
 - Approved document export through the configured document MCP tool. Bytes are retained by the existing server blob store for seven days; provider receives a text notice rather than unsupported document bytes. Keep the `documents` or `openchat_documents` connector name and `codemode: false`. Original files remain in the configured folder.
 - Conversation file library also lists supported user attachments and can explicitly fetch earlier history (up to 4,000 messages, 100 recent files). Selected attachments and exported files are fetched only on request; no arbitrary local path or external URL is opened. Downloaded data may be retained by the user; exported blob copies expire independently of the original. Errors and limits are shown in the library.
+
+- Interactive practice quizzes (`openchat-quiz`): validated bounded JSON, one answer per question, grade and review explanations, retry. No executable code, external network, automatic model transmission or answer persistence. The model's answer key may be wrong; verify educational content. This is a practice quiz, not a secure examination environment.
