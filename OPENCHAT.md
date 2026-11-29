@@ -136,3 +136,8 @@ Use small PRs targeting dev; preserve an upstream baseline and periodically merg
 - Unsigned Windows portable build is an experimental CI artifact, not an installer. No automatic updates or publication. Verify build status before use.
 
 - Local OCR via optional Tesseract: approved PNG/JPEG and scanned PDF pages (English/Arabic language data required), strict file/page limits and offline extraction. Real English raster OCR test added; Arabic quality remains unverified.
+
+## Additional features (0.10 development)
+
+- Approved document export through the configured document MCP tool. Bytes are retained by the existing server blob store for seven days; provider receives a text notice rather than unsupported document bytes. Keep the `documents` or `openchat_documents` connector name and `codemode: false`. Original files remain in the configured folder.
+- Conversation file library also lists supported user attachments and can explicitly fetch earlier history (up to 4,000 messages, 100 recent files). Selected attachments and exported files are fetched only on request; no arbitrary local path or external URL is opened. Downloaded data may be retained by the user; exported blob copies expire independently of the original. Errors and limits are shown in the library.

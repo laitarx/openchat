@@ -246,3 +246,26 @@ test("OpenChat: document export uses authenticated blob download", async ({ page
   expect(await readFile((await file.path())!)).toEqual(bytes)
   expect(requests).toBe(1)
 })
+
+test("OpenChat: searchable file history includes actual user attachment bytes", async ({ page }) => {
+  const user = userMessage([userText("Read this file")])
+  user.files = [{ name: "input.txt", mime: "text/plain", data: Buffer.from("My attached text").toString("base64"), source: { type: "inline" } }]
+  await setupTimeline(page, { locale: "en", sessionMessages: [user, assistantMessage([textPart("prt_file_history", "Done")])] })
+  await page.keyboard.press("ControlOrMeta+K")
+  const palette = page.getByRole("dialog")
+  await palette.getByRole("combobox").fill("Conversation files")
+  await palette.getByRole("option", { name: /Conversation files/ }).click()
+  const library = page.getByRole("dialog", { name: "Conversation files" })
+  await library.getByRole("button", { name: "Load full history" }).click()
+  await expect(library.getByText("Full history loaded", { exact: true })).toBeVisible()
+  await library.getByRole("textbox", { name: "Search files" }).fill("no-match")
+  await expect(library.getByRole("button", { name: "Load file: input.txt" })).toHaveCount(0)
+  await library.getByRole("textbox", { name: "Search files" }).fill("input")
+  await library.getByRole("button", { name: "Load file: input.txt" }).click()
+  await expect(library.getByRole("status")).toHaveText("Ready to download")
+  const downloaded = page.waitForEvent("download")
+  await library.getByRole("link", { name: "Download file" }).click()
+  const file = await downloaded
+  expect(file.suggestedFilename()).toBe("input.txt")
+  expect(await readFile((await file.path())!, "utf8")).toBe("My attached text")
+})

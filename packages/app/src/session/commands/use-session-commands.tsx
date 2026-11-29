@@ -24,7 +24,7 @@ import { notifySessionTabsRemoved } from "@/shell/titlebar/session-events"
 import { useQueryClient } from "@tanstack/solid-query"
 import { OPENCHAT_ENABLED } from "@/openchat/config"
 import { useOpenChatSpeech } from "@/openchat/speech"
-import { collectOutputFiles } from "@/openchat/output-files"
+import { collectOutputFiles, fetchOutputFiles, loadOutputAttachment } from "@/openchat/output-files"
 import { OpenChatOutputLibrary } from "@/openchat/output-library"
 import { fetchTranscript, saveTranscript } from "@/openchat/transcript"
 import {
@@ -813,7 +813,7 @@ export const useSessionCommands = (actions: SessionCommandContext) => {
         const id = actions.session.identity.params.id
         if (!id) return
         const files = collectOutputFiles(id, data.session.message.list(id) ?? [], actions.session.data.info()?.revert?.messageID)
-        void dialog.show(() => <OpenChatOutputLibrary files={files} load={(file, signal) => serverSDK.toolFiles.load(file, signal)} loadBlob={(id, signal) => serverSDK.api.experimental.blob.get({ id }, { signal })} />)
+        void dialog.show(() => <OpenChatOutputLibrary files={files} load={(file, signal) => serverSDK.toolFiles.load(file, signal)} loadBlob={(id, signal) => serverSDK.api.experimental.blob.get({ id }, { signal })} loadHistory={(signal) => fetchOutputFiles(serverSDK.api, id, signal)} loadAttachment={(file, signal) => loadOutputAttachment(serverSDK.api, file, signal)} />)
       },
     } satisfies CommandOption] : []),
     sessionCommand({
