@@ -63,6 +63,8 @@ No provider, permission, authentication, billing, or session runtime code is mod
 
 - Local provider discovery: `python script/discover-local-models.py ollama` or `python script/discover-local-models.py lmstudio` queries the actual local model catalogs, using their documented endpoints. Select a known local chat model using `--model EXACT_ID --output local-provider.json` to prepare a separate config snippet using the existing OpenCode native compatible provider. No configuration is overwritten, no model is downloaded, no inference request is sent. Model capabilities are conservative text-only without tools until explicitly configured. Ollama's known remote entries are excluded but catalog metadata does not prove offline execution. LM Studio may list non-chat models: choose only a chat model. Authenticated catalogs support discovery only through an environment token; never save tokens in the snippet. See https://docs.ollama.com/api/tags and https://lmstudio.ai/docs/developer/openai-compat/models . Live provider testing remains outstanding.
 
+- Optional [isolated-profile browser integration](integrations/browser/README.md) reuses Microsoft's Playwright MCP. Generates a disabled native MCP configuration for an explicitly installed package, not an embedded browser or a hard security boundary. Review tool permissions and use a separate browser profile. Local MCP navigation smoke test added.
+
 ## Run locally (Windows PowerShell)
 
 Install Git, Python 3.10+ and the Bun version pinned by the root package.json. Clone and start:
