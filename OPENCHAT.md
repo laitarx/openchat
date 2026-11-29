@@ -67,6 +67,8 @@ No provider, permission, authentication, billing, or session runtime code is mod
 
 - Workspace tools dashboard in the new-chat page and `/openchat-tools` in active conversations: live MCP statuses for configured local integrations and other tools, with the existing scoped MCP manager for connect/disconnect/auth. No automatic installation, connection or approval. Browser CI uses Windows to preserve Chromium sandboxing after Ubuntu AppArmor prevented launch.
 
+- Local microphone recorder in the tools dashboard: explicitly start/stop, listen to and discard or download a mono PCM WAV suitable for the optional local Faster-Whisper tool. Captures at most 60 seconds; no automatic upload or inference. Browser test uses Chromium's synthetic microphone, not a physical device.
+
 ## Run locally (Windows PowerShell)
 
 Install Git, Python 3.10+ and the Bun version pinned by the root package.json. Clone and start:
