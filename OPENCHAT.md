@@ -13,7 +13,7 @@ No provider, permission, authentication, billing, or session runtime code is mod
 
 ## Additional features (0.3)
 
-- Personal memory and project instructions: saved on the local client using the existing persistence layer. Project notes are scoped by server and project root. Save, clear, copy and explicitly insert into the visible draft. No automatic memory extraction or automatic transmission. Previously sent notes remain in their conversation until that conversation is deleted.
+- Personal memory and project instructions: saved on the local client using the existing persistence layer. Project notes are scoped by server and project root. Save, clear, copy and explicitly insert into the visible draft. On an existing conversation, find Memory & project instructions in the command palette (or /openchat-memory). No automatic memory extraction or automatic transmission. Previously sent notes remain in their conversation until that conversation is deleted.
 - Research and file analysis: additional editable draft templates requiring actual sources and tool availability; these are not a separate Deep Research engine or new web provider.
 - Local generation: optional ComfyUI MCP bridge in [integrations/comfyui](integrations/comfyui/README.md) for approved image/video workflows. Requires a running ComfyUI and Python MCP SDK; output metadata only.
 - Existing native session export is available from the session command palette (or /export). Existing MCP, model, automation, browser and permission capabilities remain dependent on the selected server and integrations.

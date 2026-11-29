@@ -48,7 +48,9 @@ const labels = {
 }
 const buttonClass = "min-h-9 rounded-lg border border-v2-border-border-muted px-3 py-2 text-[13px] leading-4 hover:bg-v2-overlay-simple-overlay-hover disabled:opacity-50 focus-visible:-outline-offset-2"
 
-export function OpenChatMemory(props: { composer: ComposerModel; directory: () => string }) {
+type MemoryActions = { composer: ComposerModel; allowed?: () => boolean; onInserted?: () => void }
+
+export function OpenChatMemory(props: MemoryActions & { directory: () => string; expanded?: boolean }) {
   const language = useLanguage()
   const sdk = useServerSDK()
   const copy = () => labels[language.locale() === "ar" ? "ar" : "en"]
@@ -58,11 +60,11 @@ export function OpenChatMemory(props: { composer: ComposerModel; directory: () =
   })
 
   return (
-    <details data-slot="openchat-memory" class="rounded-xl border border-v2-border-border-muted p-3 text-v2-text-text-base">
+    <details open={props.expanded} data-slot="openchat-memory" class="rounded-xl border border-v2-border-border-muted p-3 text-v2-text-text-base">
       <summary class="cursor-pointer text-sm font-medium">{copy().title}</summary>
       <p class="my-3 text-xs leading-5 text-v2-text-text-muted">{copy().help}</p>
       <div class="flex flex-col gap-4">
-        <StoredNote target={Persist.global("openchat.personal-note.v1")} label={copy().personal} composer={props.composer} />
+        <StoredNote target={Persist.global("openchat.personal-note.v1")} label={copy().personal} composer={props.composer} allowed={props.allowed} onInserted={props.onInserted} />
         <Show when={project()} keyed>
           {(target) => (
             <StoredNote
@@ -70,6 +72,8 @@ export function OpenChatMemory(props: { composer: ComposerModel; directory: () =
               label={copy().project}
               directory={target.directory}
               composer={props.composer}
+              allowed={props.allowed}
+              onInserted={props.onInserted}
             />
           )}
         </Show>
@@ -78,30 +82,32 @@ export function OpenChatMemory(props: { composer: ComposerModel; directory: () =
   )
 }
 
-function StoredNote(props: { target: ReturnType<typeof Persist.global>; label: string; directory?: string; composer: ComposerModel }) {
+function StoredNote(props: MemoryActions & { target: ReturnType<typeof Persist.global>; label: string; directory?: string }) {
   const [note, setNote, , ready] = persisted(props.target, Note, initial)
   const language = useLanguage()
   const copy = () => labels[language.locale() === "ar" ? "ar" : "en"]
 
   return (
     <Show when={ready()} fallback={<p role="status" class="text-xs">{copy().loading}</p>}>
-      <NoteEditor label={props.label} directory={props.directory} value={() => note.text} save={(text) => setNote("text", text)} composer={props.composer} />
+      <NoteEditor label={props.label} directory={props.directory} value={() => note.text} save={(text) => setNote("text", text)} composer={props.composer} allowed={props.allowed} onInserted={props.onInserted} />
     </Show>
   )
 }
 
-function NoteEditor(props: { label: string; directory?: string; value: () => string; save: (text: string) => void; composer: ComposerModel }) {
+function NoteEditor(props: MemoryActions & { label: string; directory?: string; value: () => string; save: (text: string) => void }) {
   const language = useLanguage()
   const platform = usePlatform()
   const copy = () => labels[language.locale() === "ar" ? "ar" : "en"]
   const [draft, setDraft] = createStore({ text: props.value() })
-  const canInsert = () => !!props.value().trim() && props.composer.mode() === "normal" && !props.composer.uploads().length
+  const canInsert = () =>
+    props.allowed?.() !== false && !!props.value().trim() && props.composer.mode() === "normal" && !props.composer.uploads().length
 
   function insert() {
     if (!canInsert()) return
     const prompt = insertNote(props.composer.parts(), props.value(), props.label)
     const value = prompt.map((part) => "content" in part ? part.content : "").join("")
     props.composer.onInput(value, prompt, promptLength(prompt))
+    props.onInserted?.()
     props.composer.restoreFocus(promptLength(prompt))
   }
 
