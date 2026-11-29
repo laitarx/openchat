@@ -1,0 +1,77 @@
+name: OpenChat Windows installer preview
+
+on:
+  pull_request:
+    branches: [openchat-foundation]
+    paths:
+      - "script/windows-installer/**"
+      - ".github/workflows/openchat-windows-installer.yml"
+  push:
+    branches: [openchat-foundation]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  installer:
+    if: github.repository == 'laitarx/openchat'
+    runs-on: windows-2025
+    timeout-minutes: 30
+    env:
+      OPENCODE_CHANNEL: openchat
+      OPENCODE_VERSION: 0.0.0-openchat-preview
+      VITE_OPENCHAT_CHAT_HOME: "1"
+      OPENCHAT_PACKAGE_VERSION: 0.10.${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version-file: package.json
+      - name: Install pinned dependencies
+        run: bun install --frozen-lockfile
+      - name: Compile engine with embedded OpenChat app
+        working-directory: packages/cli
+        run: bun run script/build.ts --single --skip-install
+      - name: Build OpenChat launcher and unsigned installers
+        shell: pwsh
+        run: |
+          $payload = Join-Path $env:RUNNER_TEMP "OpenChatPayload"
+          $outputDir = Join-Path $env:RUNNER_TEMP "OpenChatInstaller"
+          New-Item -ItemType Directory -Path $payload, $outputDir | Out-Null
+          Copy-Item packages/cli/dist/cli-windows-x64/bin/opencode.exe "$payload/openchat-engine.exe"
+          Copy-Item LICENSE "$payload/"
+          $compiler = Join-Path $env:WINDIR "Microsoft.NET/Framework64/v4.0.30319/csc.exe"
+          $launcher = Join-Path $payload "OpenChat.exe"
+          $launcherSource = (Resolve-Path script/windows-installer/OpenChat.cs).Path
+          & $compiler /nologo /target:exe /platform:x64 "/out:$launcher" $launcherSource
+          if ($LASTEXITCODE -ne 0) { throw "Launcher compilation failed." }
+          $iscc = Join-Path ${env:ProgramFiles(x86)} "Inno Setup 6/ISCC.exe"
+          foreach ($version in @("0.9.0", $env:OPENCHAT_PACKAGE_VERSION)) {
+              & $iscc "/DPackageVersion=$version" "/DPayloadDir=$payload" "/O$outputDir" script/windows-installer/OpenChat.iss
+              if ($LASTEXITCODE -ne 0) { throw "Installer compilation failed for $version." }
+          }
+          "OPENCHAT_OLDER_SETUP=$outputDir/OpenChat-Setup-0.9.0-x64.exe" >> $env:GITHUB_ENV
+          "OPENCHAT_CURRENT_SETUP=$outputDir/OpenChat-Setup-$env:OPENCHAT_PACKAGE_VERSION-x64.exe" >> $env:GITHUB_ENV
+      - name: Exercise installation, authentication, upgrade, restore and uninstall
+        run: python script/windows-installer/test_installer.py -v
+      - name: Write SHA256 and verify Authenticode status
+        shell: pwsh
+        run: |
+          $installer = Get-Item -LiteralPath $env:OPENCHAT_CURRENT_SETUP
+          $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $installer.FullName).Hash
+          $shaFile = "$($installer.FullName).sha256"
+          "$hash  $($installer.Name)" | Set-Content -LiteralPath $shaFile -Encoding ascii
+          $signature = Get-AuthenticodeSignature -LiteralPath $installer.FullName
+          if ($signature.Status -ne "NotSigned") { throw "Unexpected Authenticode status: $($signature.Status)." }
+          "OPENCHAT_SETUP_HASH=$shaFile" >> $env:GITHUB_ENV
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: OpenChat-Windows-x64-installer-preview
+          path: |
+            ${{ env.OPENCHAT_CURRENT_SETUP }}
+            ${{ env.OPENCHAT_SETUP_HASH }}
+          if-no-files-found: error
+          retention-days: 14
