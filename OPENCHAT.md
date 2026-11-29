@@ -71,6 +71,8 @@ No provider, permission, authentication, billing, or session runtime code is mod
 
 - Windows portable preview build: use the upstream CLI compiler to embed the OpenChat web app, add a separate-data foreground PowerShell launcher and create an unsigned Windows x64 ZIP with SHA256 after a compiled-engine smoke test. The CI artifact is a developer preview only, not an installer, Electron desktop app, or auto-update system. No publication to upstream channels. Review dependency licenses before distribution.
 
+- Live local-provider acceptance test: boot the real OpenCode server routes, configure the native OpenAI-compatible provider for Ollama, list the actual configured model, submit a session prompt and verify durable nonempty streamed assistant text. CI pulls the tiny public `smollm2:135m` model for a CPU-only smoke test. No API key, remote model or paid service is used; this is not a benchmark and does not test all model capabilities. Result pending until the live job succeeds.
+
 ## Run locally (Windows PowerShell)
 
 Install Git, Python 3.10+ and the Bun version pinned by the root package.json. Clone and start:
