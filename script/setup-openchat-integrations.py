@@ -11,7 +11,7 @@ import venv
 
 REPO = Path(__file__).resolve().parent.parent
 DEFAULT_INTEGRATIONS = ("documents", "search", "comfyui")
-INTEGRATIONS = (*DEFAULT_INTEGRATIONS, "python")
+INTEGRATIONS = (*DEFAULT_INTEGRATIONS, "python", "speech")
 
 
 def python_in(env: Path) -> Path:
@@ -26,17 +26,20 @@ def port(value: str) -> int:
 
 
 def config_for(root: Path, selected: list[str], *, comfy_port: int, search_port: int,
-               font: Path | None, enable: bool) -> dict:
+               font: Path | None, enable: bool, whisper_model: Path | None = None) -> dict:
     interpreter = python_in(root / "venv")
     servers = {}
     environments = {
         "python": {},
+        "speech": {"OPENCHAT_AUDIO_ROOT": str(root / "audio"), "OPENCHAT_WHISPER_DEVICE": "cpu"},
         "documents": {"OPENCHAT_DOCUMENT_ROOT": str(root / "documents")},
         "search": {"OPENCHAT_SEARCH_PORT": str(search_port)},
         "comfyui": {"OPENCHAT_COMFY_PORT": str(comfy_port),
                     "OPENCHAT_COMFY_WORKFLOWS": str(root / "workflows"),
                     "OPENCHAT_COMFY_EXPORTS": str(root / "media")},
     }
+    if whisper_model is not None:
+        environments["speech"]["OPENCHAT_WHISPER_MODEL"] = str(whisper_model)
     if font is not None:
         environments["documents"]["OPENCHAT_PDF_FONT"] = str(font)
     for name in dict.fromkeys(selected):
@@ -70,6 +73,7 @@ def main() -> None:
     parser.add_argument("--comfy-port", type=port, default=8188)
     parser.add_argument("--search-port", type=port, default=8080)
     parser.add_argument("--pdf-font", type=Path, help="Optional existing Unicode TTF/OTF file")
+    parser.add_argument("--whisper-model", type=Path, help="Existing converted local Faster-Whisper model directory")
     parser.add_argument("--output", type=Path, help="New configuration snippet (never overwritten)")
     parser.add_argument("--install", action="store_true", help="Explicitly create venv and install dependencies from PyPI")
     parser.add_argument("--enable", action="store_true", help="Mark entries enabled in the snippet only; does not apply them")
@@ -80,12 +84,15 @@ def main() -> None:
     font = args.pdf_font.expanduser().resolve() if args.pdf_font else None
     if font and (font.suffix.lower() not in {".ttf", ".otf"} or not font.is_file()):
         parser.error("PDF font must be an existing TTF/OTF file")
+    whisper = args.whisper_model.expanduser().resolve() if args.whisper_model else None
+    if whisper and not all((whisper / file).is_file() for file in ("model.bin", "config.json", "tokenizer.json")):
+        parser.error("Whisper model directory is incomplete")
     output = args.output.expanduser().absolute() if args.output else root / "opencode-integrations.json"
     if output.exists() or output.is_symlink():
         parser.error("Output exists; choose a new filename")
-    config = config_for(root, args.only, comfy_port=args.comfy_port, search_port=args.search_port, font=font, enable=args.enable)
+    config = config_for(root, args.only, comfy_port=args.comfy_port, search_port=args.search_port, font=font, enable=args.enable, whisper_model=whisper)
     root.mkdir(parents=True, exist_ok=True)
-    for directory in ("documents", "workflows", "media"):
+    for directory in ("documents", "workflows", "media", "audio"):
         (root / directory).mkdir(exist_ok=True)
     env = root / "venv"
     executable = python_in(env)

@@ -1,0 +1,20 @@
+{
+  "mcp": {
+    "servers": {
+      "openchat_speech": {
+        "type": "local",
+        "protocol": "legacy",
+        "command": [
+          "python",
+          "C:/OpenChat/integrations/speech/server.py"
+        ],
+        "environment": {
+          "OPENCHAT_AUDIO_ROOT": "C:/OpenChatData/audio",
+          "OPENCHAT_WHISPER_MODEL": "C:/Models/faster-whisper-small",
+          "OPENCHAT_WHISPER_DEVICE": "cpu"
+        },
+        "disabled": true
+      }
+    }
+  }
+}

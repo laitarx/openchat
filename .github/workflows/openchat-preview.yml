@@ -157,3 +157,17 @@ jobs:
           .venv/bin/python -m pip install -r requirements.txt
           docker pull python:3.12-slim
           .venv/bin/python -m unittest -v test_python
+  speech:
+    if: github.repository == 'laitarx/openchat'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - name: Test optional speech integration
+        working-directory: integrations/speech
+        run: |
+          python3 -m venv .venv
+          .venv/bin/python -m pip install -r requirements.txt
+          .venv/bin/python -m unittest -v test_speech

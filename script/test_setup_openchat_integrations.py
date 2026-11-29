@@ -31,6 +31,15 @@ class SetupTest(unittest.TestCase):
             self.assertTrue(entry["disabled"])
             self.assertEqual(entry["environment"], {})
 
+    def test_speech_is_opt_in(self):
+        self.assertNotIn("speech", setup.DEFAULT_INTEGRATIONS)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            result = setup.config_for(root, ["speech"], comfy_port=8188, search_port=8080, font=None, enable=False, whisper_model=root / "model")
+            entry = result["mcp"]["servers"]["openchat_speech"]
+            self.assertTrue(entry["disabled"])
+            self.assertEqual(entry["environment"]["OPENCHAT_WHISPER_MODEL"], str(root / "model"))
+
     def test_config_is_exclusive_and_not_applied(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

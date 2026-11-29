@@ -57,6 +57,10 @@ No provider, permission, authentication, billing, or session runtime code is mod
 
 - Review explicit memory requests: when opening the memory dialog in an existing chat, recognize a bounded single-line English/Arabic remember request in the last visible user message. The user may append it to the unsaved personal note, edit and explicitly save. Some obvious secret terms are excluded; this is not a general secret detector. No background extraction, automatic saving or automatic sending.
 
+## Additional features (0.8 development)
+
+- Optional [local speech transcription](integrations/speech/README.md) uses Faster-Whisper instead of a new speech engine. User-approved bounded WAV inputs, local model only, Arabic and multilingual support, timestamped transcript output. No live mic/duplex voice; real inference not yet verified.
+
 ## Run locally (Windows PowerShell)
 
 Install Git, Python 3.10+ and the Bun version pinned by the root package.json. Clone and start:
