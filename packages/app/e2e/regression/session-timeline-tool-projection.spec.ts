@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises"
 import { expect, test } from "@playwright/test"
 import { timelinePresets } from "@opencode/session-ui/timeline/detail"
 import { assistantMessage, partUpdated, setupTimeline, textPart, toolPart, userMessage, userText } from "../utils/timeline"
@@ -141,7 +142,7 @@ test("OpenChat: editable writing draft downloads actual edited text and resets",
   const file = await downloaded
   expect(file.suggestedFilename()).toBe("openchat-draft.md")
   const path = await file.path()
-  expect(await Bun.file(path!).text()).toBe("Edited paragraph\nمرحبًا")
+  expect(await readFile(path!, "utf8")).toBe("Edited paragraph\nمرحبًا")
   await draft.getByRole("button", { name: "Reset draft", exact: true }).click()
   await expect(editor).toHaveValue("Original paragraph")
 })
