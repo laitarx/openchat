@@ -38,6 +38,8 @@ No provider, permission, authentication, billing, or session runtime code is mod
 
 - Interactive calculator: completed `openchat-calculator` JSON fences support six fixed operations and editable numeric inputs, with local calculations only. No generated code executes; invalid inputs return an error. An Arabic/English prompt starter and a browser interaction test are included.
 
+- Custom assistant presets: save, edit and remove up to 20 named instruction profiles per project/server; choose and explicitly insert a profile into the draft. No automatic tool changes, model switching or hidden transmission. A browser persistence test is included.
+
 ## Run locally (Windows PowerShell)
 
 Install Git and the Bun version pinned by the root package.json. Clone the fork:

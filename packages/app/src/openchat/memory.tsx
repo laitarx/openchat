@@ -11,6 +11,7 @@ import { showToast } from "@/shell/notifications/toast"
 import { promptLength } from "@/composer/prompt-parts"
 import type { ComposerModel } from "@/composer/model"
 import { insertNote, MAX_NOTE_LENGTH } from "./context"
+import { OpenChatProfiles } from "./profiles"
 
 const Note = Persistence.struct({ text: Schema.String })
 const initial = { text: "" }
@@ -67,14 +68,22 @@ export function OpenChatMemory(props: MemoryActions & { directory: () => string;
         <StoredNote target={Persist.global("openchat.personal-note.v1")} label={copy().personal} composer={props.composer} allowed={props.allowed} onInserted={props.onInserted} />
         <Show when={project()} keyed>
           {(target) => (
-            <StoredNote
-              target={Persist.serverWorkspace(target.scope, target.directory, "openchat.project-note.v1")}
-              label={copy().project}
-              directory={target.directory}
-              composer={props.composer}
-              allowed={props.allowed}
-              onInserted={props.onInserted}
-            />
+            <>
+              <StoredNote
+                target={Persist.serverWorkspace(target.scope, target.directory, "openchat.project-note.v1")}
+                label={copy().project}
+                directory={target.directory}
+                composer={props.composer}
+                allowed={props.allowed}
+                onInserted={props.onInserted}
+              />
+              <OpenChatProfiles
+                target={Persist.serverWorkspace(target.scope, target.directory, "openchat.profiles.v1")}
+                composer={props.composer}
+                allowed={props.allowed}
+                onInserted={props.onInserted}
+              />
+            </>
           )}
         </Show>
       </div>
