@@ -88,12 +88,14 @@ jobs:
       - name: Check integration setup script
         working-directory: script
         run: python3 -m unittest -v test_setup_openchat_integrations test_discover_local_models
+      - name: Install local OCR engine
+        run: sudo apt-get update && sudo apt-get install -y tesseract-ocr tesseract-ocr-eng fonts-dejavu-core
       - name: Test document tools
         working-directory: integrations/documents
         run: |
           python3 -m venv .venv
           .venv/bin/python -m pip install -r requirements.txt
-          .venv/bin/python -m unittest -v test_documents test_mcp_transport
+          .venv/bin/python -m unittest -v test_documents test_mcp_transport test_ocr
   engine:
     if: github.repository == 'laitarx/openchat'
     runs-on: ubuntu-24.04

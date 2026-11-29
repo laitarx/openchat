@@ -4,7 +4,7 @@ import { formatTranscript } from "./transcript"
 
 const messages: SessionMessageInfo[] = [
   { id: "msg_user", type: "user", text: "مرحبًا", time: { created: 1 } },
-  { id: "msg_assistant", type: "assistant", agent: "build", model: { providerID: "local", id: "model" }, time: { created: 2, completed: 3 }, content: [{ type: "text", text: "أهلًا", time: { created: 2, completed: 3 } }] },
+  { id: "msg_assistant", type: "assistant", agent: "build", model: { providerID: "local", id: "model" }, time: { created: 2, completed: 3 }, content: [{ type: "text", text: "أهلًا" }] },
   { id: "msg_hidden", type: "user", text: "reverted text", time: { created: 4 } },
 ]
 test("transcript preserves Arabic and excludes reverted messages", () => {

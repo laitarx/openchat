@@ -23,9 +23,9 @@ ALLOWED = {".txt", ".md", ".json", ".csv", ".pdf", ".docx", ".xlsx", ".pptx"}
 NAME = re.compile(r"[\w][\w .()-]{0,119}", re.UNICODE)
 
 
-def file_path(name: str, *, output: bool = False) -> Path:
+def file_path(name: str, *, output: bool = False, allowed: set[str] = ALLOWED) -> Path:
     """Only direct files in the user-chosen directory. No paths, symlinks or device names."""
-    if not NAME.fullmatch(name) or name.endswith((".", " ")) or Path(name).suffix.lower() not in ALLOWED:
+    if not NAME.fullmatch(name) or name.endswith((".", " ")) or Path(name).suffix.lower() not in allowed:
         raise ValueError("Use a supported plain filename, without a directory")
     if name.split(".")[0].strip().upper() in {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)), *(f"LPT{i}" for i in range(1, 10))}:
         raise ValueError("Reserved filename")
@@ -339,6 +339,25 @@ def group_table(name: str, group: str, value: str, operation: str = "sum",
     if path.suffix.lower() == ".xlsx":
         safe_office(path)
     return {"file": name, **group_stats(path, sheet, group, value, operation, limit)}
+
+
+@mcp.tool()
+def ocr_image(name: str, language: str = "eng", confirmed: bool = False) -> dict:
+    """Extract text from a user-approved PNG/JPEG inside the document directory using local Tesseract."""
+    if not confirmed:
+        raise ValueError("Ask the user to approve OCR first")
+    from ocr import image_text
+    return image_text(file_path(name, allowed={".png", ".jpg", ".jpeg"}), language)
+
+
+@mcp.tool()
+def ocr_pdf(name: str, first_page: int = 1, pages: int = 1, language: str = "eng",
+            confirmed: bool = False) -> dict:
+    """OCR up to three scanned PDF pages locally; page numbers start at one."""
+    if not confirmed:
+        raise ValueError("Ask the user to approve OCR first")
+    from ocr import pdf_text
+    return pdf_text(file_path(name, allowed={".pdf"}), first_page, pages, language)
 
 
 if __name__ == "__main__":

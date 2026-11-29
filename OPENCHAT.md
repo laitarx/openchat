@@ -134,3 +134,5 @@ Use small PRs targeting dev; preserve an upstream baseline and periodically merg
 - Conversation files (`/openchat-files`): list supported file parts from loaded visible completed tool results, load saved bytes through the existing cache and preview image/audio/video blobs or download. It is not a global disk browser and cannot open an arbitrary generated path.
 - Readable text export (`/export-text`): bounded history pagination, excluding reverted turns, tool results, reasoning, system instructions and attachment bytes; native save dialog or local TXT download. Native JSON export remains available.
 - Unsigned Windows portable build is an experimental CI artifact, not an installer. No automatic updates or publication. Verify build status before use.
+
+- Local OCR via optional Tesseract: approved PNG/JPEG and scanned PDF pages (English/Arabic language data required), strict file/page limits and offline extraction. Real English raster OCR test added; Arabic quality remains unverified.
