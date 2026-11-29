@@ -7,7 +7,7 @@ import { makeLocationNode } from "@opencode/util/effect/app-node"
 import { extension } from "mime-types"
 import { Bus } from "../bus.js"
 import { BlobStore } from "../blob-store.js"
-import { documentDownload } from "./openchat-download.js"
+import { downloadKind, openchatDownload } from "./openchat-download.js"
 
 import { Mcp } from "../mcp/index.js"
 import { Mime } from "../mime.js"
@@ -92,18 +92,21 @@ export const layer = Layer.effect(
                             .join("\n")
                             .trim() || "MCP tool returned an error",
                       })
-                    // A narrowly scoped document export is download-only, not a provider attachment.
-                    const download = documentDownload(tool.server, tool.name, result.content)
+                    // Narrowly scoped exports are download-only, never provider attachments.
+                    const download = openchatDownload(tool.server, tool.name, result.content)
+                    if (downloadKind(tool.server, tool.name) && !download)
+                      return yield* new ToolFailure({ message: "Invalid OpenChat download resource" })
                     const stored = download
                       ? yield* blobs.write(Stream.make(download.bytes)).pipe(
                           Effect.mapError((error) => new ToolFailure({ message: error.message })),
                         )
                       : undefined
                     const content = download && stored
-                      ? [{ type: "text" as const, text: `Document "${download.name}" is available in Conversation files (download expires after seven days).` }]
+                      ? [{ type: "text" as const, text: `${download.kind === "document" ? "Document" : "Media"} "${download.name}" is available in Conversation files (download expires after seven days).` }]
                       : yield* Effect.forEach(result.content, (part) => toContent(part, toolOutput))
                     const text = content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n")
                     const output = () => {
+                      if (download) return text
                       if (result.structured !== undefined) return result.structured
                       if (text === "") return null
                       // Agents assume JSON returned as text is already an object, so parse it when the server declares no schema.

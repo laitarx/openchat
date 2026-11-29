@@ -1,4 +1,5 @@
 import io
+import base64
 import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -30,7 +31,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_bytes(json.dumps({"job-1": {"outputs": {"9": {"images": [
                 {"filename": "result.png", "subfolder": "", "type": "output"},
                 {"filename": "../hidden.png", "subfolder": "", "type": "output"}
-            ]}}}}).encode(), "application/json")
+            ], "videos": [{"filename": "clip.mp4", "subfolder": "", "type": "output"}]}}}}).encode(), "application/json")
         elif parts.path == "/view":
             self.server.selected = parse_qs(parts.query)
             self.send_bytes(self.server.media, "image/png")
@@ -78,6 +79,24 @@ class ComfyTest(unittest.TestCase):
         self.assertEqual(Path(result["path"]).read_bytes(), self.http.media)
         with self.assertRaises(FileExistsError):
             server.comfy_export("job-1", "9", confirmed=True)
+
+    def test_download_resource_preserves_image_and_video_bytes(self):
+        with self.assertRaises(ValueError):
+            server.comfy_download("job-1", "9", confirmed=True)
+        server.comfy_submit("demo.json", "1", "after", True)
+        with self.assertRaises(ValueError):
+            server.comfy_download("job-1", "9")
+        resource = server.comfy_download("job-1", "9", confirmed=True)[0].resource
+        self.assertEqual(resource.mimeType, "image/png")
+        self.assertTrue(str(resource.uri).startswith("openchat-download://media/"))
+        self.assertEqual(base64.b64decode(resource.blob), self.http.media)
+        self.assertFalse(server.EXPORT_ROOT.exists())
+        self.http.media = b"\x00\x00\x00\x18ftypmp42" + b"\0" * 32
+        video = server.comfy_download("job-1", "9", kind="videos", confirmed=True)[0].resource
+        self.assertEqual(video.mimeType, "video/mp4")
+        self.assertEqual(base64.b64decode(video.blob), self.http.media)
+        with self.assertRaises(ValueError):
+            server.comfy_download("job-1", "9", 1, confirmed=True)
 
     def test_unowned_and_traversal_rejected(self):
         with self.assertRaises(ValueError):

@@ -48,7 +48,7 @@ export function OpenChatOutputLibrary(props: { files: OutputFile[]; load: (file:
         const bytes = await props.loadBlob(file.blobID, next.signal)
         if (next.signal.aborted) return
         if (bytes.byteLength !== file.bytes || bytes.byteLength > 10 * 1024 * 1024) throw new Error("Unexpected download size")
-        owned = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: "application/octet-stream" }))
+        owned = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: file.preview ? file.mime : "application/octet-stream" }))
         loaded = owned
       } else if (file.attachment) {
         const bytes = await props.loadAttachment(file, next.signal)

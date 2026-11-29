@@ -1,4 +1,5 @@
-import { expect } from "bun:test"
+import { expect, test } from "bun:test"
+import { openchatDownload } from "../../src/tool/openchat-download.js"
 import path from "node:path"
 import { BlobStore } from "@opencode/core/blob-store"
 import { ConfigMCP } from "@opencode/schema/config/mcp"
@@ -90,3 +91,15 @@ const sessionID = Session.ID.make("ses_openchat_documents")
     }),
   30_000,
 )
+
+test("OpenChat media download accepts only scoped tools and matched resource MIME", () => {
+  const part = { type: "media" as const, uri: "openchat-download://media/generated.mp4", mimeType: "video/mp4", data: "aGVsbG8=" }
+  expect(openchatDownload("comfyui", "comfy_download", [part])).toMatchObject({ name: "generated.mp4", mime: "video/mp4", bytes: Buffer.from("hello"), kind: "media" })
+  expect(openchatDownload("other", "comfy_download", [part])).toBeUndefined()
+  expect(openchatDownload("comfyui", "comfy_preview", [part])).toBeUndefined()
+  expect(openchatDownload("documents", "export_document", [part])).toBeUndefined()
+  expect(openchatDownload("comfyui", "comfy_download", [{ ...part, mimeType: "text/html" }])).toBeUndefined()
+  expect(openchatDownload("comfyui", "comfy_download", [{ ...part, uri: "openchat-download://media/%2e%2e%2fsecret.mp4" }])).toBeUndefined()
+  expect(openchatDownload("comfyui", "comfy_download", [{ ...part, data: "bad!" }])).toBeUndefined()
+  expect(openchatDownload("comfyui", "comfy_download", [part, part])).toBeUndefined()
+})

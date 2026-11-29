@@ -310,3 +310,35 @@ test("OpenChat: interactive form validates and reviews local answers without exe
   await expect(review).toBeDisabled()
   await expect(result).toHaveCount(0)
 })
+
+test("OpenChat: generated media uses authenticated blob storage and previews original bytes", async ({ page }) => {
+  const assistant = assistantMessage([])
+  const id = "blob_0123456789abABCDEFGHIJKLMN"
+  const bytes = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jD1sAAAAASUVORK5CYII=", "base64")
+  assistant.content.push({
+    type: "tool", id: "prt_generated_media", name: "comfyui_comfy_download",
+    state: { status: "completed", input: {}, content: [{ type: "text", text: "Media available" }], metadata: {
+      openchatDownload: { id, name: "generated.png", mime: "image/png", bytes: bytes.length },
+    } }, time: { created: assistant.time.created },
+  })
+  await setupTimeline(page, { locale: "en", sessionMessages: [userMessage(), assistant] })
+  let requests = 0
+  await page.route("**/api/experimental/blob/" + id, async route => {
+    requests++
+    await route.fulfill({ contentType: "image/png", body: bytes })
+  })
+  await page.keyboard.press("ControlOrMeta+K")
+  const palette = page.getByRole("dialog")
+  await palette.getByRole("combobox").fill("Conversation files")
+  await palette.getByRole("option", { name: /Conversation files/ }).click()
+  const library = page.getByRole("dialog")
+  await library.getByRole("button", { name: "Load file: generated.png", exact: true }).click()
+  await expect(library.getByRole("status")).toHaveText("Ready to download")
+  await expect(library.getByRole("img", { name: "generated.png" })).toHaveAttribute("src", /^blob:/)
+  const downloaded = page.waitForEvent("download")
+  await library.getByRole("link", { name: "Download file" }).click()
+  const file = await downloaded
+  expect(file.suggestedFilename()).toBe("generated.png")
+  expect(await readFile((await file.path())!)).toEqual(bytes)
+  expect(requests).toBe(1)
+})

@@ -45,15 +45,17 @@ export function collectOutputFiles(sessionID: string, messages: readonly Session
       if (files.length >= 100) break
       if (part.type !== "tool" || part.state.status !== "completed") continue
       const download = part.state.metadata?.openchatDownload
-      if (["openchat_documents_export_document", "documents_export_document"].includes(part.name) &&
+      const mediaDownload = ["openchat_comfyui_comfy_download", "comfyui_comfy_download"].includes(part.name)
+      if ((mediaDownload || ["openchat_documents_export_document", "documents_export_document"].includes(part.name)) &&
           download && typeof download === "object" && !Array.isArray(download)) {
         const {id, name, mime, bytes} = download
         if (typeof id === "string" && /^blob_[0-9a-f]{12}[0-9A-Za-z]{14}$/.test(id) &&
             typeof name === "string" && /^[\p{L}\p{N}_][\p{L}\p{N}\p{M}_ .()-]{0,119}$/u.test(name) &&
             typeof mime === "string" && Object.hasOwn(extensions, mime) &&
+            (mediaDownload ? ["image/png", "image/jpeg", "image/webp", "image/gif", "video/mp4", "video/webm"].includes(mime) : !previewKind(mime)) &&
             name.toLowerCase().endsWith("." + extensions[mime]) &&
             typeof bytes === "number" && Number.isInteger(bytes) && bytes >= 0 && bytes <= 10 * 1024 * 1024) {
-          files.push({ sessionID, messageID: message.id, callID: part.id, index: -1, mime, name, preview: undefined, key: message.id + ":" + part.id + ":download", blobID: id, bytes })
+          files.push({ sessionID, messageID: message.id, callID: part.id, index: -1, mime, name, preview: mediaDownload ? previewKind(mime) : undefined, key: message.id + ":" + part.id + ":download", blobID: id, bytes })
         }
       }
       for (const [index, item] of (part.state.content ?? []).entries()) {

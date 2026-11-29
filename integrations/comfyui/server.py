@@ -1,15 +1,17 @@
 """Optional local ComfyUI MCP bridge. Run with Python and the official mcp SDK."""
 import io
+import base64
 import json
 import os
 import re
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, build_opener, ProxyHandler, HTTPRedirectHandler
-from urllib.parse import urlencode
+from urllib.parse import urlencode, quote
 from collections import OrderedDict
 from mcp.server.fastmcp import Image
 from mcp.server.fastmcp import FastMCP
+from mcp.types import EmbeddedResource, BlobResourceContents
 
 mcp = FastMCP("OpenChat ComfyUI")
 PORT = int(os.environ.get("OPENCHAT_COMFY_PORT", "8188"))
@@ -202,6 +204,33 @@ def comfy_export(prompt_id: str, node_id: str, index: int = 0, kind: str = "imag
     with path.open("xb") as stream:
         stream.write(data)
     return {"file": name, "path": str(path), "bytes": len(data), "created": True}
+
+
+DOWNLOAD_MIMES = {
+    ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+    ".webp": "image/webp", ".gif": "image/gif",
+    ".mp4": "video/mp4", ".webm": "video/webm",
+}
+
+
+@mcp.tool(structured_output=False)
+def comfy_download(prompt_id: str, node_id: str, index: int = 0, kind: str = "images",
+                   confirmed: bool = False) -> list[EmbeddedResource]:
+    """After user approval, attach one generated image/video (up to 10 MiB) for private conversation-file preview and download. No local file is overwritten. The OpenChat server keeps a temporary copy for seven days; ask for explicit approval first."""
+    if not confirmed:
+        raise ValueError("Ask for approval before attaching the generated file to the conversation")
+    entry = media_entry(prompt_id, node_id, index, kind)
+    data = fetch_media(entry)
+    if len(data) > 10 * 1024 * 1024:
+        raise ValueError("Conversation downloads are limited to 10 MiB; use comfy_export for larger media")
+    ext = Path(entry["filename"]).suffix.lower()
+    safe_node = re.sub(r"[^a-zA-Z0-9_-]", "_", node_id)[:20]
+    name = f"generated-{prompt_id[:32]}-{safe_node}-{kind}-{index}{'.jpg' if ext == '.jpeg' else ext}"
+    return [EmbeddedResource(type="resource", resource=BlobResourceContents(
+        uri="openchat-download://media/" + quote(name, safe=""),
+        mimeType=DOWNLOAD_MIMES[ext],
+        blob=base64.b64encode(data).decode("ascii"),
+    ))]
 
 
 if __name__ == "__main__":
