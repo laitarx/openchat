@@ -1664,3 +1664,44 @@ async function expectToken(element: Locator, property: string, token: string) {
 
   await expect(element).toHaveCSS(property, color)
 }
+
+test("OpenChat: saved personal memory survives reload and is inserted only by request", async ({ page }) => {
+  const prompts: unknown[] = []
+  const view = await openDraft(page, {
+    name: "OpenChatMemory",
+    seed: { locale: "en" },
+    onPrompt: (prompt) => void prompts.push(prompt),
+  })
+
+  await expect(page.getByRole("heading", { name: "What can I help you with?" })).toBeVisible()
+  const memory = page.getByText("Memory & project instructions", { exact: true })
+  await memory.click()
+  const personal = page.getByRole("group", { name: "Personal memory", exact: true })
+  await personal.getByRole("textbox").fill("Prefer short replies.")
+  await personal.getByRole("button", { name: "Save locally", exact: true }).click()
+  await expect(personal.getByText(/Saved note/)).toBeVisible()
+  await expect(view.editor).toHaveText("")
+
+  await page.reload()
+  await expect(view.editor).toBeEditable()
+  await memory.click()
+  await expect(personal.getByRole("textbox")).toHaveValue("Prefer short replies.")
+  await expect(view.editor).toHaveText("")
+  await personal.getByRole("button", { name: "Insert saved note into draft", exact: true }).click()
+  await expect(view.editor).toContainText("Prefer short replies.")
+  expect(prompts).toHaveLength(0)
+})
+
+test("OpenChat: Arabic suggestions fill a draft without sending it", async ({ page }) => {
+  const prompts: unknown[] = []
+  const view = await openDraft(page, {
+    name: "OpenChatArabic",
+    seed: { locale: "ar" },
+    onPrompt: (prompt) => void prompts.push(prompt),
+  })
+
+  await expect(page.getByRole("heading", { name: "كيف أقدر أساعدك اليوم؟" })).toBeVisible()
+  await page.getByRole("button", { name: "تعلم شيئًا جديدًا", exact: true }).click()
+  await expect(view.editor).toContainText("اشرح لي هذا الموضوع خطوة بخطوة:")
+  expect(prompts).toHaveLength(0)
+})

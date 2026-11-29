@@ -26,6 +26,9 @@ No provider, permission, authentication, billing, or session runtime code is mod
 - Fixed the Vite environment type error that prevented the earlier frontend build.
 - Read the latest completed reply aloud with the command palette or `/read-aloud`, and stop with Stop reading aloud. Uses only voices reported as local by the operating system/browser. No microphone, remote TTS, or live voice mode is added. No speech is generated automatically.
 
+- Optional [real web search connector](integrations/search/README.md) using a locally hosted SearXNG instance. Search results contain citation URLs and snippets, not verified full pages; independent deep research remains unimplemented.
+- Browser smoke tests for the Arabic quick prompt and local memory persistence/explicit insertion use the upstream mocked server harness.
+
 ## Run locally (Windows PowerShell)
 
 Install Git and the Bun version pinned by the root package.json. Clone the fork:

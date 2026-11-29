@@ -37,6 +37,12 @@ jobs:
       - name: Build frontend
         working-directory: packages/app
         run: bun run build
+      - name: Install Chromium
+        working-directory: packages/app
+        run: bun x playwright install --with-deps chromium
+      - name: Browser smoke tests (mock server)
+        working-directory: packages/app
+        run: bun run test:e2e:built --project chromium --grep "OpenChat:" --workers 1 --retries 0
   comfyui:
     if: github.repository == 'laitarx/openchat'
     runs-on: ubuntu-latest
@@ -63,3 +69,17 @@ jobs:
           python3 -m venv .venv
           .venv/bin/python -m pip install -r requirements.txt
           .venv/bin/python -m unittest -v test_documents
+  search:
+    if: github.repository == 'laitarx/openchat'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - name: Test search tools
+        working-directory: integrations/search
+        run: |
+          python3 -m venv .venv
+          .venv/bin/python -m pip install -r requirements.txt
+          .venv/bin/python -m unittest -v test_search

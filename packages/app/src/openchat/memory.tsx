@@ -122,7 +122,7 @@ function NoteEditor(props: MemoryActions & { label: string; directory?: string; 
   }
 
   return (
-    <div class="flex flex-col gap-2">
+    <div role="group" aria-label={props.label} class="flex flex-col gap-2">
       <label class="flex flex-col gap-2">
         <span class="text-sm font-medium">{props.label}</span>
         <Show when={props.directory}>

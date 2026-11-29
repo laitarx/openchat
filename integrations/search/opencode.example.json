@@ -1,0 +1,18 @@
+{
+  "mcp": {
+    "servers": {
+      "search": {
+        "type": "local",
+        "protocol": "legacy",
+        "command": [
+          "python",
+          "C:/OpenChat/integrations/search/server.py"
+        ],
+        "environment": {
+          "OPENCHAT_SEARCH_PORT": "8080"
+        },
+        "disabled": true
+      }
+    }
+  }
+}
