@@ -37,6 +37,11 @@ jobs:
       - name: Build frontend
         working-directory: packages/app
         run: bun run build
+      - name: Test isolated launcher and authenticated source server
+        env:
+          OPENCHAT_TEST_LAUNCH: "1"
+        working-directory: script
+        run: python3 -m unittest -v test_start_openchat
       - name: Install Chromium
         working-directory: packages/app
         run: bun x playwright install --with-deps chromium

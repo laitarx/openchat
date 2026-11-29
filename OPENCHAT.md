@@ -18,7 +18,7 @@ No provider, permission, authentication, billing, or session runtime code is mod
 - Local generation: optional ComfyUI MCP bridge in [integrations/comfyui](integrations/comfyui/README.md) for approved image/video workflows. Requires a running ComfyUI and Python MCP SDK; output metadata, image thumbnails and local image/video export in 0.5.
 - Existing native session export is available from the session command palette (or /export). Existing MCP, model, automation, browser and permission capabilities remain dependent on the selected server and integrations.
 - Local models: start LM Studio's local server or Ollama and configure its compatible provider using OpenCode's original provider configuration. Use the actual advertised model ID and server endpoint (typically LM Studio 127.0.0.1:1234, Ollama 127.0.0.1:11434). Do not assume tool calling or image input if the model does not support them. Local compute is separate from cloud quotas.
-- Windows: `script/start-openchat.ps1` starts the two existing development servers after dependency installation. This is not a packaged installer.
+- Windows: `script/start-openchat.ps1` now runs the isolated, authenticated, built local application through the Python launcher. This is not a packaged installer.
 
 ## Additional features (0.4 development)
 
@@ -57,24 +57,19 @@ No provider, permission, authentication, billing, or session runtime code is mod
 
 ## Run locally (Windows PowerShell)
 
-Install Git and the Bun version pinned by the root package.json. Clone the fork:
+Install Git, Python 3.10+ and the Bun version pinned by the root package.json. Clone and start:
 
 ```powershell
 git clone https://github.com/laitarx/openchat.git
 cd openchat
 git switch openchat-foundation
 bun install --frozen-lockfile
-bun dev serve --port 4096
+python script/start-openchat.py
 ```
 
-In a second terminal, from the repository root:
+Or use `powershell -File script/start-openchat.ps1`. The launcher builds the app, starts the real OpenCode server serving the built UI on the same authenticated loopback origin, and uses a separate data/config/cache/state/database directory under your home directory's `OpenChatData`. It does not adopt a running OpenCode service. Open http://127.0.0.1:44180 once the engine reports ready; use the engine's printed password when asked. Keep the password private; it changes on restart. Stop with Ctrl+C. Optional `--skip-build` reuses a trusted previously built app, and `--port` changes the loopback port (a different browser origin has different local browser storage). Do not expose the local service to other computers. This is not an OS-level sandbox for the engine; normal project configuration and tools can still access files as your account. Existing provider credentials in the separate data directory require their normal login/config flow. Never store secrets in the Git repository.
 
-```powershell
-cd packages/app
-bun dev -- --port 4444
-```
-
-Open http://localhost:4444. Do not expose the local service to untrusted networks. Configure OpenCode Go via the original provider authentication flow; a paid subscription and model availability are not assumed.
+For local MCP entries, merge the reviewed snippet into the launcher data root's `config/opencode.json` (preserve your existing settings). Do not overwrite the original OpenCode installation's configuration. The ordinary upstream development commands remain available for developers.
 
 ### Optional tools: one preparation command
 
