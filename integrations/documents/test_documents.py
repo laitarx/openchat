@@ -64,6 +64,19 @@ class DocumentsTest(unittest.TestCase):
             with self.assertRaises(FileExistsError):
                 server.create_pdf("report.pdf", "Report", ["Overwrite"], True)
 
+    def test_grouped_tables_csv_and_xlsx(self):
+        for ext in ("csv", "xlsx"):
+            name = "table." + ext
+            server.create_spreadsheet(name, ["Group", "Amount"], [["A", 10], ["B", 4], ["A", 5], ["B", None]], True)
+            info = server.inspect_table(name)
+            self.assertEqual(info["columns"], ["Group", "Amount"])
+            result = server.group_table(name, "Group", "Amount", "sum")
+            self.assertEqual(result["skipped"], 1)
+            self.assertEqual(result["chart"]["data"], [{"label": "A", "value": 15}, {"label": "B", "value": 4}])
+            self.assertEqual(server.group_table(name, "Group", "Amount", "mean", limit=1)["omitted_groups"], 1)
+            with self.assertRaises(ValueError):
+                server.group_table(name, "Group", "Amount", "eval")
+
     def test_pagination(self):
         (self.root / "a.txt").write_text("abcdef")
         self.assertEqual(server.read_document("a.txt", 0, 3)["next_offset"], 3)

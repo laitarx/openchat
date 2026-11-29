@@ -3,7 +3,7 @@
 OpenChat is an independent, conversation-first fork of OpenCode, not an OpenAI product.
 Keep the upstream MIT license, attribution and provider authentication intact.
 
-## Current preview (0.5 development)
+## Current preview (0.6 development)
 
 The fork now enables its conversation-first interface by default. Use `VITE_OPENCHAT_CHAT_HOME=0` to build the original interface for comparison. The Arabic/English new-chat landing has a responsive rounded composer, draft-only suggestions, shortcuts to the real free-model picker, provider connection, full model catalog and usage dialog. New settings default to a vertical sidebar with New conversation, Sessions, Search, Automations and Settings actions. Existing saved layout choices are preserved.
 
@@ -39,6 +39,11 @@ No provider, permission, authentication, billing, or session runtime code is mod
 - Interactive calculator: completed `openchat-calculator` JSON fences support six fixed operations and editable numeric inputs, with local calculations only. No generated code executes; invalid inputs return an error. An Arabic/English prompt starter and a browser interaction test are included.
 
 - Custom assistant presets: save, edit and remove up to 20 named instruction profiles per project/server; choose and explicitly insert a profile into the draft. No automatic tool changes, model switching or hidden transmission. A browser persistence test is included.
+
+## Additional features (0.6 development)
+
+- Bounded CSV/XLSX table inspection and grouped statistics with chart-ready output. Actual stdio MCP subprocess test exercises document generation, reading and aggregation. This is a controlled analysis tool, not an unrestricted Python sandbox.
+- Selected search sources can be read via the opt-in HTTPS source reader; no independent autonomous research orchestrator yet.
 
 ## Run locally (Windows PowerShell)
 

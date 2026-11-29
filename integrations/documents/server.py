@@ -320,5 +320,26 @@ def create_pdf(name: str, title: str, paragraphs: list[str], confirmed: bool = F
     return write_new(name, bytes(pdf.output()), confirmed)
 
 
+@mcp.tool()
+def inspect_table(name: str, sheet: str | None = None, sample: int = 5) -> dict:
+    """Inspect headers and a small sample from CSV/XLSX without loading the entire table."""
+    from tables import inspect
+    path = file_path(name)
+    if path.suffix.lower() == ".xlsx":
+        safe_office(path)
+    return {"file": name, **inspect(path, sheet, sample)}
+
+
+@mcp.tool()
+def group_table(name: str, group: str, value: str, operation: str = "sum",
+                sheet: str | None = None, limit: int = 20) -> dict:
+    """Calculate grouped numeric statistics on CSV/XLSX and return data for an openchat-chart block. No arbitrary code."""
+    from tables import group_stats
+    path = file_path(name)
+    if path.suffix.lower() == ".xlsx":
+        safe_office(path)
+    return {"file": name, **group_stats(path, sheet, group, value, operation, limit)}
+
+
 if __name__ == "__main__":
     mcp.run(transport="stdio")
