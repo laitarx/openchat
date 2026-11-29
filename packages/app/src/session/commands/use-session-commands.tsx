@@ -22,6 +22,8 @@ import { sideTabShortcuts } from "@/runtime/plugin/closed-tabs"
 import { useTabs } from "@/shell/tabs/tabs"
 import { notifySessionTabsRemoved } from "@/shell/titlebar/session-events"
 import { useQueryClient } from "@tanstack/solid-query"
+import { OPENCHAT_ENABLED } from "@/openchat/config"
+import { useOpenChatSpeech } from "@/openchat/speech"
 import {
   createCloseTabGuardState,
   createSessionCommandsState,
@@ -748,7 +750,19 @@ export const useSessionCommands = (actions: SessionCommandContext) => {
     }),
   ]
 
+  const speech = OPENCHAT_ENABLED
+    ? useOpenChatSpeech({
+        messages: () => {
+          const id = actions.session.identity.params.id
+          return id ? data.session.message.list(id) ?? [] : []
+        },
+        revertID: () => actions.session.data.info()?.revert?.messageID,
+        sessionKey: actions.session.identity.sessionKey,
+      })
+    : undefined
+
   const messageCmds = () => [
+    ...(speech ? speech.commands() : []),
     sessionCommand({
       id: "session.jumpToMessage",
       title: language.t("dialog.jump.title"),

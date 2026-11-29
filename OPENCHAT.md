@@ -24,6 +24,7 @@ No provider, permission, authentication, billing, or session runtime code is mod
 
 - Optional [document/data tools](integrations/documents/README.md): read seven document formats plus JSON; summarize numeric CSV columns; produce new DOCX, XLSX, CSV, PPTX, Markdown and text. Explicit configuration and permission prompts required. No Python sandbox, PDF creation, OCR or embedded previews yet.
 - Fixed the Vite environment type error that prevented the earlier frontend build.
+- Read the latest completed reply aloud with the command palette or `/read-aloud`, and stop with Stop reading aloud. Uses only voices reported as local by the operating system/browser. No microphone, remote TTS, or live voice mode is added. No speech is generated automatically.
 
 ## Run locally (Windows PowerShell)
 
