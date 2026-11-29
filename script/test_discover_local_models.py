@@ -48,6 +48,7 @@ class DiscoveryTest(unittest.TestCase):
         entry = config["providers"]["openchat-ollama"]
         self.assertEqual(entry["package"], "@opencode/ai/providers/openai-compatible")
         self.assertEqual(entry["settings"]["baseURL"], f"http://127.0.0.1:{port}/v1")
+        self.assertEqual(entry["settings"]["apiKey"], "openchat-local")
         self.assertFalse(entry["models"]["qwen:7b"]["capabilities"]["tools"])
         with self.assertRaises(ValueError):
             discover.snippet("ollama", port, found, ["remote"])

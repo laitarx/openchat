@@ -24,6 +24,8 @@ import { notifySessionTabsRemoved } from "@/shell/titlebar/session-events"
 import { useQueryClient } from "@tanstack/solid-query"
 import { OPENCHAT_ENABLED } from "@/openchat/config"
 import { useOpenChatSpeech } from "@/openchat/speech"
+import { collectOutputFiles } from "@/openchat/output-files"
+import { OpenChatOutputLibrary } from "@/openchat/output-library"
 import {
   createCloseTabGuardState,
   createSessionCommandsState,
@@ -763,6 +765,19 @@ export const useSessionCommands = (actions: SessionCommandContext) => {
 
   const messageCmds = () => [
     ...(speech ? speech.commands() : []),
+    ...(OPENCHAT_ENABLED ? [{
+      id: "openchat.files",
+      title: language.locale() === "ar" ? "ملفات المحادثة" : "Conversation files",
+      category: "OpenChat",
+      slash: "openchat-files",
+      disabled: !actions.session.identity.params.id,
+      onSelect: () => {
+        const id = actions.session.identity.params.id
+        if (!id) return
+        const files = collectOutputFiles(id, data.session.message.list(id) ?? [], actions.session.data.info()?.revert?.messageID)
+        void dialog.show(() => <OpenChatOutputLibrary files={files} load={(file, signal) => serverSDK.toolFiles.load(file, signal)} />)
+      },
+    } satisfies CommandOption] : []),
     sessionCommand({
       id: "session.jumpToMessage",
       title: language.t("dialog.jump.title"),

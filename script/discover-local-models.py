@@ -64,7 +64,7 @@ def snippet(provider: str, port: int, available: list[dict], selected: list[str]
         raise ValueError("Choose 1–30 exact model IDs from the discovered list")
     # Use the native provider package in this fork, not an external SDK dependency.
     # A model listing does not establish context size, vision, or tool calling.
-    settings = {"baseURL": f"http://127.0.0.1:{port}/v1", "apiKey": False}
+    settings = {"baseURL": f"http://127.0.0.1:{port}/v1", "apiKey": "openchat-local"}
     return {"providers": {"openchat-" + provider: {
         "name": "OpenChat " + ("Ollama" if provider == "ollama" else "LM Studio"),
         "package": "@opencode/ai/providers/openai-compatible",

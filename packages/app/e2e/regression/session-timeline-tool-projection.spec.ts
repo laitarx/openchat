@@ -174,3 +174,25 @@ test("OpenChat: explicit memory request from the last message requires review an
   await expect(note).toHaveValue("I prefer short replies.")
   await expect(personal.getByRole("button", { name: "Add to note for review" })).toBeDisabled()
 })
+
+test("OpenChat: conversation file library downloads saved tool result bytes", async ({ page }) => {
+  const assistant = assistantMessage([])
+  assistant.content.push({
+    type: "tool", id: "prt_openchat_document", name: "openchat_documents",
+    state: { status: "completed", input: {}, content: [{ type: "file", uri: "data:text/plain;base64,SGVsbG8gT3BlbkNoYXQ=", mime: "text/plain", name: "report.txt" }] },
+    time: { created: assistant.time.created },
+  })
+  await setupTimeline(page, { locale: "en", sessionMessages: [userMessage(), assistant] })
+  await page.keyboard.press("ControlOrMeta+K")
+  const palette = page.getByRole("dialog")
+  await palette.getByRole("combobox").fill("Conversation files")
+  await palette.getByRole("option", { name: /Conversation files/ }).click()
+  const library = page.getByRole("dialog", { name: "Conversation files" })
+  await library.getByRole("button", { name: "Load file: report.txt", exact: true }).click()
+  await expect(library.getByRole("status")).toHaveText("Ready to download")
+  const downloaded = page.waitForEvent("download")
+  await library.getByRole("link", { name: "Download file" }).click()
+  const file = await downloaded
+  expect(file.suggestedFilename()).toBe("report.txt")
+  expect(await readFile((await file.path())!, "utf8")).toBe("Hello OpenChat")
+})

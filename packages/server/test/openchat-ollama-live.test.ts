@@ -26,7 +26,7 @@ const enabled = process.env.OPENCHAT_TEST_OLLAMA === "1"
             [providerID]: {
               name: "OpenChat local Ollama",
               package: "@opencode/ai/providers/openai-compatible",
-              settings: { baseURL: "http://127.0.0.1:" + port + "/v1", apiKey: false },
+              settings: { baseURL: "http://127.0.0.1:" + port + "/v1", apiKey: "openchat-local" },
               models: {
                 [model]: { name: "SmolLM2", type: "chat", capabilities: { input: ["text"], output: ["text"], tools: false }, limit: { context: 8192, output: 128 } },
               },
