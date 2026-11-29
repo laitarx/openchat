@@ -23,6 +23,14 @@ class SetupTest(unittest.TestCase):
             self.assertEqual(servers["openchat_documents"]["command"][0], str(setup.python_in(root / "venv")))
             self.assertTrue(Path(servers["openchat_documents"]["command"][1]).is_file())
 
+    def test_python_is_explicit_and_disabled(self):
+        self.assertNotIn("python", setup.DEFAULT_INTEGRATIONS)
+        with tempfile.TemporaryDirectory() as directory:
+            config = setup.config_for(Path(directory), ["python"], comfy_port=8188, search_port=8080, font=None, enable=False)
+            entry = config["mcp"]["servers"]["openchat_python"]
+            self.assertTrue(entry["disabled"])
+            self.assertEqual(entry["environment"], {})
+
     def test_config_is_exclusive_and_not_applied(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

@@ -3,7 +3,7 @@
 OpenChat is an independent, conversation-first fork of OpenCode, not an OpenAI product.
 Keep the upstream MIT license, attribution and provider authentication intact.
 
-## Current preview (0.6 development)
+## Current preview (0.7 development)
 
 The fork now enables its conversation-first interface by default. Use `VITE_OPENCHAT_CHAT_HOME=0` to build the original interface for comparison. The Arabic/English new-chat landing has a responsive rounded composer, draft-only suggestions, shortcuts to the real free-model picker, provider connection, full model catalog and usage dialog. New settings default to a vertical sidebar with New conversation, Sessions, Search, Automations and Settings actions. Existing saved layout choices are preserved.
 
@@ -48,6 +48,10 @@ No provider, permission, authentication, billing, or session runtime code is mod
 - Personal/project note backup: copy a versioned plaintext JSON backup, paste a compatible backup as an unsaved preview, and explicitly save. No credentials, profiles, history or automatic relevance settings are exported by this tool. Browser tests check restore and isolation of notes/presets across projects and server scopes.
 
 - Real OpenCode tool-registry integration test: starts the Python document MCP server from the source engine, checks actual permission rejection before a write, approved creation and readback, grouped spreadsheet analytics, PDF round trip and removal when disabled. Requires installed integration dependencies; CI sets OPENCHAT_TEST_PYTHON to an isolated interpreter. No live model or frontend-to-engine request is assumed.
+
+## Additional features (0.7 development)
+
+- Optional [bounded Python execution](integrations/python/README.md): approved standard-library code in a local Docker Linux container without host mounts or network, with CPU/memory/time/output limits. Requires a trusted installed image and enabled permissions; not an unrestricted notebook or a perfect security sandbox. No file I/O to the host. CI exercises actual containers.
 
 ## Run locally (Windows PowerShell)
 

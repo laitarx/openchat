@@ -10,7 +10,8 @@ import sys
 import venv
 
 REPO = Path(__file__).resolve().parent.parent
-INTEGRATIONS = ("documents", "search", "comfyui")
+DEFAULT_INTEGRATIONS = ("documents", "search", "comfyui")
+INTEGRATIONS = (*DEFAULT_INTEGRATIONS, "python")
 
 
 def python_in(env: Path) -> Path:
@@ -29,6 +30,7 @@ def config_for(root: Path, selected: list[str], *, comfy_port: int, search_port:
     interpreter = python_in(root / "venv")
     servers = {}
     environments = {
+        "python": {},
         "documents": {"OPENCHAT_DOCUMENT_ROOT": str(root / "documents")},
         "search": {"OPENCHAT_SEARCH_PORT": str(search_port)},
         "comfyui": {"OPENCHAT_COMFY_PORT": str(comfy_port),
@@ -64,7 +66,7 @@ def write_config(output: Path, config: dict) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data-root", type=Path, default=Path.home() / "OpenChatData")
-    parser.add_argument("--only", choices=INTEGRATIONS, nargs="+", default=list(INTEGRATIONS))
+    parser.add_argument("--only", choices=INTEGRATIONS, nargs="+", default=list(DEFAULT_INTEGRATIONS))
     parser.add_argument("--comfy-port", type=port, default=8188)
     parser.add_argument("--search-port", type=port, default=8080)
     parser.add_argument("--pdf-font", type=Path, help="Optional existing Unicode TTF/OTF file")
@@ -101,7 +103,7 @@ def main() -> None:
     print(f"Local data: {root}")
     print("Review and merge only the openchat_* entries into your existing OpenCode configuration.")
     print("Nothing has been enabled in the running application. Keep tool permissions on.")
-    print("SearXNG and ComfyUI are separate services; this script does not install or launch them.")
+    print("SearXNG, ComfyUI and Docker are separate services; this script does not install or launch them.")
 
 
 if __name__ == "__main__":

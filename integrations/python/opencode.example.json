@@ -1,0 +1,15 @@
+{
+  "mcp": {
+    "servers": {
+      "openchat_python": {
+        "type": "local",
+        "protocol": "legacy",
+        "command": [
+          "python",
+          "C:/OpenChat/integrations/python/server.py"
+        ],
+        "disabled": true
+      }
+    }
+  }
+}
