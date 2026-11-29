@@ -1,0 +1,108 @@
+#!/usr/bin/env python3
+"""Prepare optional local MCP integrations without modifying any active OpenCode configuration."""
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+import subprocess
+import sys
+import venv
+
+REPO = Path(__file__).resolve().parent.parent
+INTEGRATIONS = ("documents", "search", "comfyui")
+
+
+def python_in(env: Path) -> Path:
+    return env / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
+
+
+def port(value: str) -> int:
+    result = int(value)
+    if not 1 <= result <= 65535:
+        raise argparse.ArgumentTypeError("port must be 1–65535")
+    return result
+
+
+def config_for(root: Path, selected: list[str], *, comfy_port: int, search_port: int,
+               font: Path | None, enable: bool) -> dict:
+    interpreter = python_in(root / "venv")
+    servers = {}
+    environments = {
+        "documents": {"OPENCHAT_DOCUMENT_ROOT": str(root / "documents")},
+        "search": {"OPENCHAT_SEARCH_PORT": str(search_port)},
+        "comfyui": {"OPENCHAT_COMFY_PORT": str(comfy_port),
+                    "OPENCHAT_COMFY_WORKFLOWS": str(root / "workflows"),
+                    "OPENCHAT_COMFY_EXPORTS": str(root / "media")},
+    }
+    if font is not None:
+        environments["documents"]["OPENCHAT_PDF_FONT"] = str(font)
+    for name in dict.fromkeys(selected):
+        if name not in INTEGRATIONS:
+            raise ValueError("Unknown integration")
+        script = REPO / "integrations" / name / "server.py"
+        if not script.is_file():
+            raise FileNotFoundError(script)
+        servers["openchat_" + name] = {
+            "type": "local",
+            "protocol": "legacy",
+            "command": [str(interpreter), str(script)],
+            "environment": environments[name],
+            "disabled": not enable,
+        }
+    return {"mcp": {"servers": servers}}
+
+
+def write_config(output: Path, config: dict) -> None:
+    # Never overwrite an existing file or follow a final-component symlink.
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with output.open("x", encoding="utf-8") as stream:
+        json.dump(config, stream, ensure_ascii=False, indent=2)
+        stream.write("\n")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--data-root", type=Path, default=Path.home() / "OpenChatData")
+    parser.add_argument("--only", choices=INTEGRATIONS, nargs="+", default=list(INTEGRATIONS))
+    parser.add_argument("--comfy-port", type=port, default=8188)
+    parser.add_argument("--search-port", type=port, default=8080)
+    parser.add_argument("--pdf-font", type=Path, help="Optional existing Unicode TTF/OTF file")
+    parser.add_argument("--output", type=Path, help="New configuration snippet (never overwritten)")
+    parser.add_argument("--install", action="store_true", help="Explicitly create venv and install dependencies from PyPI")
+    parser.add_argument("--enable", action="store_true", help="Mark entries enabled in the snippet only; does not apply them")
+    args = parser.parse_args()
+    if sys.version_info < (3, 10):
+        parser.error("Python 3.10 or newer is required")
+    root = args.data_root.expanduser().resolve()
+    font = args.pdf_font.expanduser().resolve() if args.pdf_font else None
+    if font and (font.suffix.lower() not in {".ttf", ".otf"} or not font.is_file()):
+        parser.error("PDF font must be an existing TTF/OTF file")
+    output = args.output.expanduser().absolute() if args.output else root / "opencode-integrations.json"
+    if output.exists() or output.is_symlink():
+        parser.error("Output exists; choose a new filename")
+    config = config_for(root, args.only, comfy_port=args.comfy_port, search_port=args.search_port, font=font, enable=args.enable)
+    root.mkdir(parents=True, exist_ok=True)
+    for directory in ("documents", "workflows", "media"):
+        (root / directory).mkdir(exist_ok=True)
+    env = root / "venv"
+    executable = python_in(env)
+    if args.install:
+        if not executable.is_file():
+            venv.EnvBuilder(with_pip=True).create(env)
+        command = [str(executable), "-m", "pip", "install"]
+        for integration in dict.fromkeys(args.only):
+            command.extend(["-r", str(REPO / "integrations" / integration / "requirements.txt")])
+        subprocess.run(command, check=True)
+    elif not executable.is_file():
+        print("Virtual environment is not installed. Run again with --install and a different output filename before using these entries.", file=sys.stderr)
+    write_config(output, config)
+    print(f"Config snippet created: {output}")
+    print(f"Local data: {root}")
+    print("Review and merge only the openchat_* entries into your existing OpenCode configuration.")
+    print("Nothing has been enabled in the running application. Keep tool permissions on.")
+    print("SearXNG and ComfyUI are separate services; this script does not install or launch them.")
+
+
+if __name__ == "__main__":
+    main()

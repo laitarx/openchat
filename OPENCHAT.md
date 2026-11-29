@@ -57,6 +57,16 @@ bun dev -- --port 4444
 
 Open http://localhost:4444. Do not expose the local service to untrusted networks. Configure OpenCode Go via the original provider authentication flow; a paid subscription and model availability are not assumed.
 
+### Optional tools: one preparation command
+
+With Python 3.10+ installed, run from the repository:
+
+```powershell
+python script/setup-openchat-integrations.py --install
+```
+
+Creates a Python environment and user-local data folders under `OpenChatData` in your home directory, and writes a disabled MCP configuration snippet for documents, search and ComfyUI. Review the snippet and merge the openchat_* entries into your existing config; enable only the tools you intend to use. This never overwrites active config or enables services automatically. Choose tools with `--only documents comfyui`; configure a nondefault ComfyUI port using `--comfy-port`, or a local Unicode font with `--pdf-font`. ComfyUI and SearXNG must be installed separately. The explicit --install flag accesses PyPI.
+
 ## Acceptance gates
 
 See [the 100-point functional acceptance rubric](OPENCHAT-PARITY.md). Score only verified workflows; build or partial implementation alone does not count as full parity.

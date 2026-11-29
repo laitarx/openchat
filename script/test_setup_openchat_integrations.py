@@ -1,0 +1,40 @@
+import importlib.util
+import json
+from pathlib import Path
+import tempfile
+import unittest
+
+spec = importlib.util.spec_from_file_location("setup_openchat", Path(__file__).with_name("setup-openchat-integrations.py"))
+setup = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(setup)
+
+
+class SetupTest(unittest.TestCase):
+    def test_paths_ports_and_disabled_defaults(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "space and unicode عربي"
+            config = setup.config_for(root, ["documents", "comfyui"], comfy_port=7860, search_port=8080,
+                                      font=None, enable=False)
+            servers = config["mcp"]["servers"]
+            self.assertEqual(set(servers), {"openchat_documents", "openchat_comfyui"})
+            self.assertTrue(all(server["disabled"] for server in servers.values()))
+            self.assertEqual(servers["openchat_comfyui"]["environment"]["OPENCHAT_COMFY_PORT"], "7860")
+            self.assertEqual(servers["openchat_documents"]["environment"]["OPENCHAT_DOCUMENT_ROOT"], str(root / "documents"))
+            self.assertEqual(servers["openchat_documents"]["command"][0], str(setup.python_in(root / "venv")))
+            self.assertTrue(Path(servers["openchat_documents"]["command"][1]).is_file())
+
+    def test_config_is_exclusive_and_not_applied(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            target = root / "config.json"
+            config = setup.config_for(root, ["search"], comfy_port=8188, search_port=8081, font=None, enable=True)
+            setup.write_config(target, config)
+            self.assertEqual(json.loads(target.read_text()), config)
+            self.assertFalse(config["mcp"]["servers"]["openchat_search"]["disabled"])
+            with self.assertRaises(FileExistsError):
+                setup.write_config(target, {})
+            self.assertEqual(json.loads(target.read_text()), config)
+
+
+if __name__ == "__main__":
+    unittest.main()
