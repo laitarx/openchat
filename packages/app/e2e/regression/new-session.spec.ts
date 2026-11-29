@@ -1780,3 +1780,18 @@ test("OpenChat: restore a note backup as an unsaved preview, not a model request
   await expect(note).toHaveValue("Restored note")
   expect(prompts).toHaveLength(0)
 })
+
+test("OpenChat: tools dashboard reflects configured workspace MCPs and opens the real manager", async ({ page }) => {
+  await openDraft(page, {
+    name: "OpenChatTools",
+    seed: { locale: "en" },
+    mcp: [{ name: "openchat_documents", status: { status: "connected" } }, { name: "openchat_search", status: { status: "disabled" } }],
+  })
+  await page.getByText("Tools & integrations", { exact: true }).click()
+  const panel = page.getByRole("region", { name: "Tools & integrations" })
+  await expect(panel.getByText("Connected", { exact: true })).toHaveCount(1)
+  await expect(panel.getByText("Disabled", { exact: true })).toHaveCount(1)
+  await expect(panel.getByText("Not configured", { exact: true })).toHaveCount(4)
+  await panel.getByRole("button", { name: "Manage MCP tools" }).click()
+  await expect(page.getByRole("dialog", { name: "MCPs", exact: true })).toBeVisible()
+})

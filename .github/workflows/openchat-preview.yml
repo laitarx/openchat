@@ -173,20 +173,25 @@ jobs:
           .venv/bin/python -m unittest -v test_speech
   browser-integration:
     if: github.repository == 'laitarx/openchat'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    runs-on: windows-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
         with:
           persist-credentials: false
       - name: Install reviewed browser MCP release and Chromium
+        shell: pwsh
         run: |
-          npm install --prefix "$RUNNER_TEMP/openchat-browser" --save-exact @playwright/mcp@0.0.81
-          node "$RUNNER_TEMP/openchat-browser/node_modules/playwright/cli.js" install --with-deps chromium
-          echo "OPENCHAT_PLAYWRIGHT_CLI=$RUNNER_TEMP/openchat-browser/node_modules/@playwright/mcp/cli.js" >> "$GITHUB_ENV"
-      - name: Test browser MCP
+          npm install --prefix "$env:RUNNER_TEMP/openchat-browser" --save-exact @playwright/mcp@0.0.81
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node "$env:RUNNER_TEMP/openchat-browser/node_modules/playwright/cli.js" install chromium
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "OPENCHAT_PLAYWRIGHT_CLI=$env:RUNNER_TEMP/openchat-browser/node_modules/@playwright/mcp/cli.js" >> $env:GITHUB_ENV
+      - name: Test browser MCP with Chromium sandbox enabled
         working-directory: integrations/browser
+        shell: pwsh
         run: |
-          python3 -m venv .venv
-          .venv/bin/python -m pip install 'mcp>=1.12,<2'
-          .venv/bin/python -m unittest -v test_browser
+          python -m venv .venv
+          .venv/Scripts/python.exe -m pip install 'mcp>=1.12,<2'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          .venv/Scripts/python.exe -m unittest -v test_browser

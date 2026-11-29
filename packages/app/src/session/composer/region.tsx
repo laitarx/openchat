@@ -31,6 +31,7 @@ import { useComposerCommands } from "@/composer/commands"
 import { Dialog, DialogBody, DialogHeader, DialogTitle } from "@opencode/ui/dialog"
 import { OPENCHAT_ENABLED } from "@/openchat/config"
 import { OpenChatMemory } from "@/openchat/memory"
+import { OpenChatTools } from "@/openchat/tools"
 import { memoryCandidate } from "@/openchat/memory-capture"
 import { useSessionCommands } from "../commands/use-session-commands"
 import type { SessionModel } from "../model"
@@ -374,6 +375,26 @@ export function createActiveSessionRegion(input: {
   )
 
   if (OPENCHAT_ENABLED) {
+    command.register("openchat-tools", () => [{
+      id: "openchat.tools",
+      category: "OpenChat",
+      title: language.locale() === "ar" ? "الأدوات والتكاملات" : "Tools & integrations",
+      slash: "openchat-tools",
+      disabled: !input.visible(),
+      onSelect: () => {
+        const directory = location().directory
+        if (!directory || !input.visible()) return
+        void dialog.show(() => (
+          <Dialog size="large" fit>
+            <DialogHeader closeLabel={language.t("common.close")}>
+              <DialogTitle>{language.locale() === "ar" ? "الأدوات والتكاملات" : "Tools & integrations"}</DialogTitle>
+            </DialogHeader>
+            <DialogBody class="p-4"><OpenChatTools directory={() => directory} /></DialogBody>
+          </Dialog>
+        ))
+      },
+    }])
+
     const memoryTitle = () => language.locale() === "ar" ? "الذاكرة وتعليمات المشروع" : "Memory & project instructions"
     const editableMemory = () => {
       const current = active()

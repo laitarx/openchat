@@ -44,6 +44,7 @@ import { NewSessionWordmark } from "./wordmark"
 import { OPENCHAT_ENABLED } from "@/openchat/config"
 import { OpenChatQuickActions, OpenChatWelcome } from "@/openchat/welcome"
 import { OpenChatMemory } from "@/openchat/memory"
+import { OpenChatTools } from "@/openchat/tools"
 import "./openchat.css"
 import {
   createWordmarkState,
@@ -146,6 +147,11 @@ export function NewSessionView(props: {
               <Show when={chatHome}>
                 <OpenChatQuickActions composer={props.composer} />
                 <OpenChatMemory composer={props.composer} directory={props.workspace.project.root} />
+                <OpenChatTools directory={() => {
+                  const selection = props.workspace.selection.value()
+                  if (selection === "create") return undefined
+                  return selection === "main" ? props.workspace.project.root() || undefined : selection
+                }} />
               </Show>
             </div>
           </div>

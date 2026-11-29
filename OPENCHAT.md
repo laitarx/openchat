@@ -65,6 +65,8 @@ No provider, permission, authentication, billing, or session runtime code is mod
 
 - Optional [isolated-profile browser integration](integrations/browser/README.md) reuses Microsoft's Playwright MCP. Generates a disabled native MCP configuration for an explicitly installed package, not an embedded browser or a hard security boundary. Review tool permissions and use a separate browser profile. Local MCP navigation smoke test added.
 
+- Workspace tools dashboard in the new-chat page and `/openchat-tools` in active conversations: live MCP statuses for configured local integrations and other tools, with the existing scoped MCP manager for connect/disconnect/auth. No automatic installation, connection or approval. Browser CI uses Windows to preserve Chromium sandboxing after Ubuntu AppArmor prevented launch.
+
 ## Run locally (Windows PowerShell)
 
 Install Git, Python 3.10+ and the Bun version pinned by the root package.json. Clone and start:
