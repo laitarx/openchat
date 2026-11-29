@@ -91,4 +91,4 @@ jobs:
         run: |
           python3 -m venv .venv
           .venv/bin/python -m pip install -r requirements.txt
-          .venv/bin/python -m unittest -v test_search test_source_reader
+          .venv/bin/python -m unittest -v test_search test_source_reader test_research

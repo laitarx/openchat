@@ -43,7 +43,7 @@ No provider, permission, authentication, billing, or session runtime code is mod
 ## Additional features (0.6 development)
 
 - Bounded CSV/XLSX table inspection and grouped statistics with chart-ready output. Actual stdio MCP subprocess test exercises document generation, reading and aggregation. This is a controlled analysis tool, not an unrestricted Python sandbox.
-- Selected search sources can be read via the opt-in HTTPS source reader; no independent autonomous research orchestrator yet.
+- Selected search sources can be read via the opt-in HTTPS source reader. `research_collect` runs a bounded, progress-reporting evidence collection workflow across multiple queries and distinct source domains. The model must synthesize the evidence; no full autonomous research report engine yet.
 
 ## Run locally (Windows PowerShell)
 
