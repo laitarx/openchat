@@ -66,6 +66,8 @@ export function NewSessionView(props: {
   )
 
   const settings = useSettings()
+  const language = useLanguage()
+  const chatHome = import.meta.env.VITE_OPENCHAT_CHAT_HOME === "1"
 
   const [wordmark, setWordmark] = createSignal(createWordmarkState(false))
   const [logo, setLogo] = createSignal<HTMLDivElement>()
@@ -101,14 +103,32 @@ export function NewSessionView(props: {
           input={props.composer.model.selection.current()?.capabilities.input}
         />
         <div class="absolute inset-x-0 top-[25.375%] flex justify-center px-6">
-          <div class={NEW_SESSION_CONTENT_WIDTH}>
-            <NewSessionWordmark
-              ref={setLogo}
-              state={wordmark}
-              onEvent={dispatchWordmark}
-              play
-              sound={settings.sounds.interfaceEnabled}
-            />
+          <div class={chatHome ? "w-full max-w-[760px] px-0" : NEW_SESSION_CONTENT_WIDTH}>
+            <Show
+              when={chatHome}
+              fallback={
+                <NewSessionWordmark
+                  ref={setLogo}
+                  state={wordmark}
+                  onEvent={dispatchWordmark}
+                  play
+                  sound={settings.sounds.interfaceEnabled}
+                />
+              }
+            >
+              <header data-slot="openchat-welcome" class="flex flex-col items-center gap-3 text-center">
+                <span class="text-sm font-medium tracking-wide text-v2-text-text-muted" lang="en" dir="ltr">
+                  OpenChat
+                </span>
+                <h1
+                  lang={language.locale() === "ar" ? "ar" : "en"}
+                  dir="auto"
+                  class="text-[clamp(24px,4cqw,36px)] font-medium leading-[1.25] text-v2-text-text-base"
+                >
+                  {language.locale() === "ar" ? "كيف أقدر أساعدك اليوم؟" : "What can I help you with?"}
+                </h1>
+              </header>
+            </Show>
             <div class="mt-8 flex flex-col gap-3">
               <div data-slot="new-session-composer" class="flex flex-col gap-1">
                 <div class="relative z-10">
