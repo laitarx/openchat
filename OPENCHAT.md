@@ -54,6 +54,8 @@ Open http://localhost:4444. Do not expose the local service to untrusted network
 
 ## Acceptance gates
 
+See [the 100-point functional acceptance rubric](OPENCHAT-PARITY.md). Score only verified workflows; build or partial implementation alone does not count as full parity.
+
 - Run `bun run check` from the root, then `bun typecheck` and `bun run build` from packages/app.
 - Compare default and upstream (VITE_OPENCHAT_CHAT_HOME=0): new draft, Arabic RTL and English LTR, narrow and wide windows, light/dark, keyboard navigation.
 - Verify prompt submission, cancel, attachment handling, provider/model picker, project/worktree selection, and existing permission prompts.

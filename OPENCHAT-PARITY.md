@@ -1,0 +1,38 @@
+# Functional parity acceptance rubric (100 points)
+
+Target: ChatGPT application capabilities, not model intelligence or name/brand parity. Do not count a feature merely because OpenCode contains its source, a button is rendered, a unit test passes for one helper, or a mock confirms a request. Each scenario below is binary, weighted by the importance of the workflow. Award only if the described behavior is tested on the OpenChat fork with recorded evidence. Partial implementation stays unscored for that scenario; report implementation coverage separately from verified score. An external service may be installed and optional, but a real integration test is required for the corresponding live workflow. This is a project-specific engineering rubric, not an official ChatGPT feature list. The first target is 70 verified points, not feature count.
+
+| Area | Points | Acceptance scenario |
+|---|---:|---|
+| Conversations | 5 | Free or user-authorized model actually streams a reply; cancel and retry work. |
+| Conversations | 4 | Edit/regenerate/fork, archive/delete, search and session history work after restart. |
+| Conversations | 3 | Desktop and mobile layouts usable, keyboard navigation, Arabic RTL and dark/light verified. |
+| Conversations | 3 | Attachments, model capabilities, visible reasoning selection and errors function across real conversations. |
+| Providers | 5 | Free cloud provider request without paid Go and clear limit handling. |
+| Providers | 4 | Real Ollama or LM Studio request, provider selection and local capability handling. |
+| Providers | 3 | Model switching across providers, accurate usage/cost display and limits verified against providers. |
+| Memory/projects | 4 | Personal memory persists, editable/deletable and can be explicitly inserted without automatic sending. |
+| Memory/projects | 4 | Project-scoped instructions and history tested across at least two projects and two server scopes. |
+| Memory/projects | 4 | Relevant automatic memory with opt-in, removal, conflict handling and temporary chat. |
+| Web | 4 | Live source-backed search (configured provider) returns real links and citation provenance. |
+| Web | 5 | Multi-step research with independent full-source verification, citations, progress and cancellation. |
+| Web | 3 | Browser interaction with permissions and tested external navigation. |
+| Documents/data | 4 | Read PDF/DOCX/XLSX/PPTX plus CSV, including errors; actual MCP round trip from OpenChat. |
+| Documents/data | 4 | Generate editable documents/spreadsheets/slides/PDF, open resulting artifacts and verify contents. |
+| Documents/data | 4 | Safe execution or analysis environment, charts, file lifecycle and bounded resources. |
+| Media/voice | 4 | Generate image through a real local or cloud integration and preview/download result. |
+| Media/voice | 3 | Edit images or generate video through a real configured workflow. |
+| Media/voice | 2 | Speak assistant reply with real installed local voice and stop reliably. |
+| Media/voice | 3 | Microphone input and two-way live voice with explicit consent and error handling. |
+| Agents/tasks | 5 | Multi-step agent with real tool calls, plan, permissions, stop, recovery and results. |
+| Agents/tasks | 3 | Scheduled task actually fires, persists, can be edited/deleted, and delivers notification. |
+| Agents/tasks | 3 | Durable long task resumes or recovers after client restart. |
+| Extensions | 3 | Install/configure a real MCP integration, scope permissions, disable and revoke access. |
+| Extensions | 3 | Custom assistant/tool profiles, editable and isolated from other projects. |
+| Interactive | 3 | In-chat declarative chart renders signed values and switches/sorts table in browser test. |
+| Interactive | 2 | Interactive forms/calculators or app preview safely isolated from arbitrary code and credentials. |
+| Distribution | 4 | Independently branded Windows installer starts and updates only from the fork, uninstall tested. |
+| Distribution | 3 | Secure storage, backup/export and restore, clear privacy behavior and regression tests. |
+| Distribution | 3 | Cross-device sync or documented working mobile/PWA and session recovery. |
+
+Total: 100. Keep acceptance evidence as links to exact CI run, platform and commit, plus reproducible live-integration procedure without credentials. Do not confuse compile success with functional parity. No score is a release approval; release gates include security review, complete build and real smoke tests.

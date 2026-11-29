@@ -92,3 +92,20 @@ test("keeps rendering when a plugin tool reports progress metadata that is not a
 function questionInput() {
   return { questions: [{ header: "Stability", question: "Keep it stable?", options: [] }] }
 }
+
+test("OpenChat: completed chart fences render sortable values without executing code", async ({ page }) => {
+  await setupTimeline(page, {
+    locale: "en",
+    messages: [
+      userMessage(),
+      assistantMessage([textPart("prt_openchat_chart", "```openchat-chart\n{\"title\":\"Quarterly results\",\"unit\":\"SAR\",\"data\":[{\"label\":\"Q1\",\"value\":-5},{\"label\":\"Q2\",\"value\":15}]}\n```")]),
+    ],
+  })
+  const chart = page.getByRole("region", { name: "Quarterly results", exact: true })
+  await expect(chart).toBeVisible()
+  await chart.getByRole("button", { name: "Table", exact: true }).click()
+  await expect(chart.getByRole("row").nth(1)).toContainText("Q1")
+  await chart.getByRole("button", { name: "Sort by value", exact: true }).click()
+  await expect(chart.getByRole("row").nth(1)).toContainText("Q2")
+  await expect(chart.getByRole("row").nth(1)).toContainText("15")
+})
