@@ -47,6 +47,8 @@ No provider, permission, authentication, billing, or session runtime code is mod
 
 - Personal/project note backup: copy a versioned plaintext JSON backup, paste a compatible backup as an unsaved preview, and explicitly save. No credentials, profiles, history or automatic relevance settings are exported by this tool. Browser tests check restore and isolation of notes/presets across projects and server scopes.
 
+- Real OpenCode tool-registry integration test: starts the Python document MCP server from the source engine, checks actual permission rejection before a write, approved creation and readback, grouped spreadsheet analytics, PDF round trip and removal when disabled. Requires installed integration dependencies; CI sets OPENCHAT_TEST_PYTHON to an isolated interpreter. No live model or frontend-to-engine request is assumed.
+
 ## Run locally (Windows PowerShell)
 
 Install Git and the Bun version pinned by the root package.json. Clone the fork:
