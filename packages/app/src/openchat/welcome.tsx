@@ -14,6 +14,7 @@ const copy = {
     models: "All available models",
     usage: "Usage",
     suggestions: [
+      { label: "Create a calculator", prompt: "Create an interactive calculator as a fenced openchat-calculator JSON block with title, optional unit, operation (add, subtract, multiply, divide, percentOf, or percentChange), left and right objects with label and numeric value. Choose the appropriate operation; explain assumptions, do not invent unknown values. Task: " },
       { label: "Visualize data", prompt: "Present the following data using a fenced openchat-chart block containing only JSON with title, optional unit, and data array of {label,value} entries (finite numbers, at most 30). Do not invent data. Data: " },
       { label: "Learn something", prompt: "Explain this topic step by step: " },
       { label: "Write or brainstorm", prompt: "Help me brainstorm ideas for " },
@@ -31,6 +32,7 @@ const copy = {
     models: "كل النماذج المتاحة",
     usage: "الاستهلاك",
     suggestions: [
+      { label: "إنشاء حاسبة", prompt: "أنشئ حاسبة تفاعلية باستخدام كتلة openchat-calculator بصيغة JSON مع title وunit اختياري وoperation من add أو subtract أو multiply أو divide أو percentOf أو percentChange وكائنين left وright لكل منهما label وvalue رقمي. اختر العملية المناسبة ووضح الافتراضات. المطلوب: " },
       { label: "رسم البيانات", prompt: "اعرض البيانات التالية في كتلة كود openchat-chart تحتوي JSON فقط مع title وunit اختياري ومصفوفة data من عناصر label وvalue (أعداد منتهية وبحد أقصى 30 عنصرًا). لا تختلق البيانات. البيانات: " },
       { label: "تعلم شيئًا جديدًا", prompt: "اشرح لي هذا الموضوع خطوة بخطوة: " },
       { label: "الكتابة والأفكار", prompt: "ساعدني في اقتراح أفكار حول " },

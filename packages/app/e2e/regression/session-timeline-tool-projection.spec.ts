@@ -109,3 +109,19 @@ test("OpenChat: completed chart fences render sortable values without executing 
   await expect(chart.getByRole("row").nth(1)).toContainText("Q2")
   await expect(chart.getByRole("row").nth(1)).toContainText("15")
 })
+
+test("OpenChat: calculator updates locally and resets its inputs", async ({ page }) => {
+  await setupTimeline(page, {
+    locale: "en",
+    messages: [
+      userMessage(),
+      assistantMessage([textPart("prt_openchat_calculator", "```openchat-calculator\n{\"title\":\"Cost calculator\",\"unit\":\"SAR\",\"operation\":\"multiply\",\"left\":{\"label\":\"Price\",\"value\":20},\"right\":{\"label\":\"Quantity\",\"value\":3}}\n```")]),
+    ],
+  })
+  const calculator = page.getByRole("region", { name: "Cost calculator", exact: true })
+  await expect(calculator.getByRole("status")).toHaveText("60 SAR")
+  await calculator.getByRole("spinbutton", { name: "B · Quantity" }).fill("4")
+  await expect(calculator.getByRole("status")).toHaveText("80 SAR")
+  await calculator.getByRole("button", { name: "Reset", exact: true }).click()
+  await expect(calculator.getByRole("status")).toHaveText("60 SAR")
+})

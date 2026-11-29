@@ -46,6 +46,8 @@ import { webHref } from "./web-href"
 import { OPENCHAT_ENABLED } from "@/openchat/config"
 import { parseOpenChatChart } from "@/openchat/chart-data"
 import { OpenChatChart } from "@/openchat/chart"
+import { parseCalculator } from "@/openchat/calculator-data"
+import { OpenChatCalculator } from "@/openchat/calculator"
 
 /**
  * Renders one plugin contribution with its context and error isolation: a contribution that throws records the
@@ -270,7 +272,7 @@ function createCodeBlocks(
       return {
         renderers,
         items: actions,
-        render: new Set([...renderers.keys(), ...(OPENCHAT_ENABLED ? ["openchat-chart"] : [])]),
+        render: new Set([...renderers.keys(), ...(OPENCHAT_ENABLED ? ["openchat-chart", "openchat-calculator"] : [])]),
         actions: new Set(actions.flatMap((item) => item.value.languages.map((language) => language.toLowerCase()))),
       }
     },
@@ -323,6 +325,11 @@ function createCodeBlocks(
         const chart = parseOpenChatChart(block.code)
         if (!chart) return
         return runWithOwner(owner, () => render(() => <OpenChatChart chart={chart} />, target))
+      }
+      if (OPENCHAT_ENABLED && block.language === "openchat-calculator") {
+        const calculator = parseCalculator(block.code)
+        if (!calculator) return
+        return runWithOwner(owner, () => render(() => <OpenChatCalculator calculator={calculator} />, target))
       }
       const item = untrack(current).renderers.get(block.language)
 

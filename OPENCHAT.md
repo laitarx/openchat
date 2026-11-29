@@ -36,6 +36,8 @@ No provider, permission, authentication, billing, or session runtime code is mod
 - Paginated PDF creation with optional user-configured Unicode font and text shaping. Latin PDF round-trip tests added; Arabic font and layout need real visual checks.
 - ComfyUI: image thumbnail as real MCP image content and local export of selected generated image/video. Bounded, no overwrite, only jobs submitted through the running bridge. Live GPU and client preview remain unverified.
 
+- Interactive calculator: completed `openchat-calculator` JSON fences support six fixed operations and editable numeric inputs, with local calculations only. No generated code executes; invalid inputs return an error. An Arabic/English prompt starter and a browser interaction test are included.
+
 ## Run locally (Windows PowerShell)
 
 Install Git and the Bun version pinned by the root package.json. Clone the fork:
