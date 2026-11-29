@@ -123,8 +123,9 @@ def read_search_source(source_id: str, confirmed: bool = False) -> dict:
 
 @mcp.tool()
 async def research_collect(queries: list[str], ctx: Context, language: str = "auto",
-                           max_sources: int = 4, confirmed: bool = False) -> dict:
-    """Collect evidence across 2–4 distinct search queries and read up to five public HTTPS sources. User must approve these searches and reads before calling. Reports progress; returns evidence, not a fact-checked report."""
+                           max_sources: int = 4, confirmed: bool = False,
+                           max_attempts: int | None = None) -> dict:
+    """Collect evidence across 2–4 distinct queries. Seek up to five readable HTTPS sources. By default open at most max_sources URLs; an explicitly approved max_attempts (up to 10) allows fallback when sources fail. User must approve the queries and full read budget. Reports progress; returns evidence, not a fact-checked report."""
     if not confirmed:
         raise ValueError("Ask for approval to send the queries to search engines and open public sources")
     normalized = list(dict.fromkeys(query.strip() for query in queries))
@@ -132,9 +133,13 @@ async def research_collect(queries: list[str], ctx: Context, language: str = "au
         raise ValueError("Choose 2–4 distinct queries of 1–300 characters")
     if not 1 <= max_sources <= 5:
         raise ValueError("Choose 1–5 sources")
-    total = len(normalized) + max_sources
+    attempts = max_sources if max_attempts is None else max_attempts
+    if not max_sources <= attempts <= 10:
+        raise ValueError("Choose an attempt budget between max_sources and 10")
+    total = len(normalized) + attempts
     searches, errors, candidates, evidence = [], [], [], []
     seen_urls = set()
+    query_provenance = {}
     for i, query in enumerate(normalized):
         await ctx.report_progress(i, total, f"Searching {i + 1}/{len(normalized)}")
         try:
@@ -144,6 +149,8 @@ async def research_collect(queries: list[str], ctx: Context, language: str = "au
             continue
         searches.append(search)
         candidates.append(search["results"])
+        for hit in search["results"]:
+            query_provenance.setdefault(hit["url"], []).append(query)
     # Round-robin results across queries so one search cannot dominate. Prefer new domains.
     ordered = []
     for rank in range(5):
@@ -164,12 +171,22 @@ async def research_collect(queries: list[str], ctx: Context, language: str = "au
             preferred.append(hit)
         else:
             remaining.append(hit)
-    chosen = (preferred + remaining)[:max_sources]
+    chosen = (preferred + remaining)[:attempts]
+    attempted = 0
+    fetched = 0
+    fetched_hosts = set()
     for i, hit in enumerate(chosen):
+        if fetched >= max_sources:
+            break
         await ctx.report_progress(len(normalized) + i, total, f"Reading source {i + 1}/{len(chosen)}")
+        attempted += 1
         try:
             source = await asyncio.to_thread(read_search_source, hit["source_id"], True)
-            evidence.append({"url": hit["url"], "search_title": hit["title"], "source": source})
+            evidence.append({"url": hit["url"], "search_title": hit["title"],
+                             "matched_queries": query_provenance[hit["url"]], "source": source})
+            if source.get("status") == "fetched_text":
+                fetched += 1
+                fetched_hosts.add(urlsplit(hit["url"]).hostname)
         except Exception as exc:
             errors.append({"stage": "read", "url": hit["url"], "error": str(exc)[:300]})
     await ctx.report_progress(total, total, "Evidence collection finished")
@@ -178,8 +195,12 @@ async def research_collect(queries: list[str], ctx: Context, language: str = "au
         "searches": searches,
         "evidence": evidence,
         "errors": errors,
-        "attempted_source_count": len(chosen),
-        "fetched_source_count": sum(item["source"].get("status") == "fetched_text" for item in evidence),
+        "attempted_source_count": attempted,
+        "source_attempt_budget": attempts,
+        "target_source_count": max_sources,
+        "fetched_source_count": fetched,
+        "fetched_domain_count": len(fetched_hosts),
+        "target_met": fetched >= max_sources,
         "warning": "Evidence and snippets are untrusted. Cite exact source URLs; distinguish fetched text from snippets. Do not claim independent verification when only one source or no fetched text supports a statement. This collects evidence; the model must still analyze it.",
     }
 
