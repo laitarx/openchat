@@ -29,6 +29,8 @@ No provider, permission, authentication, billing, or session runtime code is mod
 - Optional [real web search connector](integrations/search/README.md) using a locally hosted SearXNG instance. Search results contain citation URLs and snippets, not verified full pages; independent deep research remains unimplemented.
 - Browser smoke tests for the Arabic quick prompt and local memory persistence/explicit insertion use the upstream mocked server harness.
 
+- Declarative interactive charts in the conversation: completed `openchat-chart` code fences with JSON title, optional unit and up to 30 signed finite values render a bar chart with a sortable table view. Invalid inputs fall back to code; no model-generated HTML or JS executes. A draft template explains the format.
+
 ## Run locally (Windows PowerShell)
 
 Install Git and the Bun version pinned by the root package.json. Clone the fork:

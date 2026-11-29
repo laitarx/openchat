@@ -43,6 +43,9 @@ import { PluginContext } from "@opencode/plugin/gui/host"
 import { usePluginHost, type Item } from "./host"
 import { createLinkCheck } from "./link-check"
 import { webHref } from "./web-href"
+import { OPENCHAT_ENABLED } from "@/openchat/config"
+import { parseOpenChatChart } from "@/openchat/chart-data"
+import { OpenChatChart } from "@/openchat/chart"
 
 /**
  * Renders one plugin contribution with its context and error isolation: a contribution that throws records the
@@ -267,7 +270,7 @@ function createCodeBlocks(
       return {
         renderers,
         items: actions,
-        render: new Set(renderers.keys()),
+        render: new Set([...renderers.keys(), ...(OPENCHAT_ENABLED ? ["openchat-chart"] : [])]),
         actions: new Set(actions.flatMap((item) => item.value.languages.map((language) => language.toLowerCase()))),
       }
     },
@@ -316,6 +319,11 @@ function createCodeBlocks(
   return {
     current,
     render(target, block, fallback) {
+      if (OPENCHAT_ENABLED && block.language === "openchat-chart") {
+        const chart = parseOpenChatChart(block.code)
+        if (!chart) return
+        return runWithOwner(owner, () => render(() => <OpenChatChart chart={chart} />, target))
+      }
       const item = untrack(current).renderers.get(block.language)
 
       if (!item) return
