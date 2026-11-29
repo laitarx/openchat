@@ -55,6 +55,17 @@ class SearchTest(unittest.TestCase):
         self.assertEqual([item["url"] for item in answer["results"]], ["https://example.org/a", "https://example.net/b"])
         self.assertEqual(answer["results"][0]["title"], "Title")
 
+    def test_source_requires_recent_id_and_confirmation(self):
+        hit = server.search_web("test")["results"][0]
+        with self.assertRaises(ValueError):
+            server.read_search_source(hit["source_id"])
+        with self.assertRaises(ValueError):
+            server.read_search_source("unknown", True)
+        with patch.object(server, "read_source", return_value={"text": "Source evidence"}) as read:
+            result = server.read_search_source(hit["source_id"], True)
+            read.assert_called_once_with("https://example.org/a")
+            self.assertEqual(result["text"], "Source evidence")
+
     def test_redirect_is_not_followed(self):
         self.http.redirect = True
         with self.assertRaises(RuntimeError):
