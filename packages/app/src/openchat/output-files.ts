@@ -14,7 +14,7 @@ const extensions: Readonly<Record<string, string>> = {
 }
 export type OutputFile = ToolFileInput & { name: string; key: string; blobID?: string; bytes?: number; attachment?: boolean; preview: "image" | "audio" | "video" | undefined }
 
-function safeFilename(name: string | undefined, mime: string) {
+function safeFilename(name: string | null | undefined, mime: string) {
   const base = (name ?? "output").split(/[\\/]/).pop()!
     .replace(/[\u0000-\u001f\u007f<>:"|?*\u202a-\u202e\u2066-\u2069]/g, "_").replace(/\.[^.]*$/, "").trim().slice(0, 100)
   return (base || "output") + "." + extensions[mime]
