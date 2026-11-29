@@ -1,0 +1,282 @@
+"""Local, opt-in OpenChat document tools. No shell execution or arbitrary network access."""
+from __future__ import annotations
+
+import csv
+import io
+import json
+import math
+import os
+from pathlib import Path
+import re
+import statistics
+import zipfile
+
+from mcp.server.fastmcp import FastMCP
+
+mcp = FastMCP("OpenChat Documents")
+ROOT = Path(os.environ.get("OPENCHAT_DOCUMENT_ROOT", "openchat-documents")).expanduser().resolve()
+MAX_BYTES = 10 * 1024 * 1024
+MAX_TEXT = 100_000
+MAX_ROWS = 5000
+MAX_COLS = 100
+ALLOWED = {".txt", ".md", ".json", ".csv", ".pdf", ".docx", ".xlsx", ".pptx"}
+NAME = re.compile(r"[\w][\w .()-]{0,119}", re.UNICODE)
+
+
+def file_path(name: str, *, output: bool = False) -> Path:
+    """Only direct files in the user-chosen directory. No paths, symlinks or device names."""
+    if not NAME.fullmatch(name) or name.endswith((".", " ")) or Path(name).suffix.lower() not in ALLOWED:
+        raise ValueError("Use a supported plain filename, without a directory")
+    if name.split(".")[0].strip().upper() in {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)), *(f"LPT{i}" for i in range(1, 10))}:
+        raise ValueError("Reserved filename")
+    path = ROOT / name
+    if path.is_symlink() or path.resolve().parent != ROOT:
+        raise ValueError("Links and paths outside the document folder are not supported")
+    if not output and (not path.is_file() or path.stat().st_size > MAX_BYTES):
+        raise ValueError("File missing or exceeds 10 MiB")
+    return path
+
+
+def safe_office(path: Path) -> None:
+    """Check expanded size and member count before handing Office ZIPs to parsers."""
+    with zipfile.ZipFile(path) as archive:
+        entries = archive.infolist()
+        if len(entries) > 2000 or sum(entry.file_size for entry in entries) > 64 * 1024 * 1024:
+            raise ValueError("Office archive exceeds expansion limit")
+        if any(entry.flag_bits & 1 for entry in entries):
+            raise ValueError("Encrypted Office archives are not supported")
+
+
+def bounded(text: str, offset: int, limit: int) -> dict:
+    if offset < 0 or not 1 <= limit <= 24_000:
+        raise ValueError("Invalid offset or character limit")
+    return {"text": text[offset:offset + limit], "offset": offset,
+            "next_offset": offset + limit if offset + limit < len(text) else None,
+            "extracted_chars": len(text)}
+
+
+@mcp.tool()
+def list_documents() -> list[dict]:
+    """List supported files in the chosen local document folder (not all computer files)."""
+    if not ROOT.is_dir():
+        return []
+    results = []
+    for path in sorted(ROOT.iterdir(), key=lambda p: p.name.casefold()):
+        if len(results) >= 200:
+            break
+        if path.is_symlink() or not path.is_file() or path.suffix.lower() not in ALLOWED:
+            continue
+        size = path.stat().st_size
+        if size <= MAX_BYTES:
+            results.append({"name": path.name, "bytes": size})
+    return results
+
+
+@mcp.tool()
+def read_document(name: str, offset: int = 0, limit: int = 12000) -> dict:
+    """Extract text from a local file. PDF/PPTX excerpts identify pages/slides. No OCR."""
+    path = file_path(name)
+    ext = path.suffix.lower()
+    sections: list[str] = []
+    if ext in {".txt", ".md", ".json", ".csv"}:
+        sections.append(path.read_text(encoding="utf-8-sig")[:MAX_TEXT + 1])
+    elif ext == ".pdf":
+        from pypdf import PdfReader
+        reader = PdfReader(path)
+        if reader.is_encrypted:
+            raise ValueError("Encrypted PDFs are not supported")
+        if len(reader.pages) > 100:
+            raise ValueError("PDF exceeds 100 pages; split it first")
+        for i, page in enumerate(reader.pages, 1):
+            contents = page.get_contents()
+            if contents and len(contents.get_data()) > MAX_BYTES:
+                raise ValueError("PDF page stream exceeds limit")
+            sections.append(f"[Page {i}]\n" + (page.extract_text() or "[No extractable text]"))
+            if sum(map(len, sections)) > MAX_TEXT:
+                break
+    elif ext == ".docx":
+        from docx import Document
+        safe_office(path)
+        doc = Document(path)
+        sections.extend(p.text for p in doc.paragraphs)
+        for i, table in enumerate(doc.tables, 1):
+            sections.append(f"[Table {i}]")
+            sections.extend("\t".join(c.text for c in row.cells) for row in table.rows)
+    elif ext == ".xlsx":
+        from openpyxl import load_workbook
+        safe_office(path)
+        book = load_workbook(path, read_only=True, data_only=True, keep_links=False)
+        try:
+            for sheet in book.worksheets[:20]:
+                sections.append(f"[Sheet {sheet.title}]")
+                for row in sheet.iter_rows(max_row=min(sheet.max_row or MAX_ROWS, MAX_ROWS),
+                                           max_col=min(sheet.max_column or MAX_COLS, MAX_COLS), values_only=True):
+                    sections.append("\t".join("" if x is None else str(x) for x in row))
+                    if len(sections) >= MAX_ROWS:
+                        break
+                if len(sections) >= MAX_ROWS:
+                    break
+        finally:
+            book.close()
+    elif ext == ".pptx":
+        from pptx import Presentation
+        safe_office(path)
+        deck = Presentation(path)
+        for i, slide in enumerate(deck.slides, 1):
+            sections.append(f"[Slide {i}]")
+            for shape in slide.shapes:
+                if shape.has_text_frame:
+                    sections.append(shape.text)
+                if shape.has_table:
+                    sections.extend("\t".join(c.text for c in row.cells) for row in shape.table.rows)
+    text = "\n".join(sections)
+    result = bounded(text[:MAX_TEXT], offset, limit)
+    result.update({"file": name, "truncated_at_extraction_cap": len(text) > MAX_TEXT,
+                   "notes": "Text only; layout, charts, images, formulas and scanned pages may not be represented. XLSX uses cached values and bounded rows/sheets."})
+    return result
+
+
+@mcp.tool()
+def analyze_csv(name: str, column: str) -> dict:
+    """Numeric summary of up to 5000 CSV rows. Explicitly reports skipped and truncated rows."""
+    path = file_path(name)
+    if path.suffix.lower() != ".csv":
+        raise ValueError("Choose a CSV file")
+    with path.open(encoding="utf-8-sig", newline="") as stream:
+        reader = csv.DictReader(stream)
+        if not reader.fieldnames or len(reader.fieldnames) > MAX_COLS or len(set(reader.fieldnames)) != len(reader.fieldnames):
+            raise ValueError("CSV requires unique headers and no more than 100 columns")
+        if column not in reader.fieldnames:
+            raise ValueError("Unknown column")
+        values = []
+        rows = skipped = 0
+        truncated = False
+        for row in reader:
+            if rows >= MAX_ROWS:
+                truncated = True
+                break
+            rows += 1
+            try:
+                value = float(row[column] or "")
+                if not math.isfinite(value):
+                    raise ValueError()
+                values.append(value)
+            except (TypeError, ValueError):
+                skipped += 1
+    summary = None
+    if values:
+        summary = {"min": min(values), "max": max(values), "mean": statistics.mean(values),
+                   "median": statistics.median(values)}
+    return {"file": name, "column": column, "rows_read": rows, "numeric": len(values),
+            "skipped": skipped, "truncated": truncated, "summary": summary}
+
+
+def write_new(name: str, payload: bytes, confirmed: bool) -> dict:
+    if not confirmed:
+        raise ValueError("Ask the user to approve writing this new document first")
+    if len(payload) > MAX_BYTES:
+        raise ValueError("Output exceeds 10 MiB")
+    ROOT.mkdir(parents=True, exist_ok=True)
+    path = file_path(name, output=True)
+    with path.open("xb") as stream:
+        stream.write(payload)
+    return {"file": path.name, "path": str(path), "bytes": len(payload), "created": True}
+
+
+@mcp.tool()
+def create_document(name: str, title: str, paragraphs: list[str], confirmed: bool = False) -> dict:
+    """Create a new DOCX, TXT, or Markdown file. Does not overwrite existing files."""
+    if not confirmed:
+        raise ValueError("Ask the user to approve writing this new document first")
+    if len(title) > 200 or len(paragraphs) > 200 or sum(map(len, paragraphs)) > MAX_TEXT:
+        raise ValueError("Document content exceeds limit")
+    ext = file_path(name, output=True).suffix.lower()
+    if ext in {".txt", ".md"}:
+        heading = ("# " if ext == ".md" else "") + title
+        return write_new(name, (heading + "\n\n" + "\n\n".join(paragraphs)).encode("utf-8"), confirmed)
+    if ext != ".docx":
+        raise ValueError("Choose .docx, .txt, or .md")
+    from docx import Document
+    doc = Document()
+    doc.add_heading(title, 0)
+    for paragraph in paragraphs:
+        doc.add_paragraph(paragraph)
+    buffer = io.BytesIO()
+    doc.save(buffer)
+    return write_new(name, buffer.getvalue(), confirmed)
+
+
+def spreadsheet_value(value: str | int | float | bool | None):
+    if isinstance(value, str):
+        if len(value) > 10000:
+            raise ValueError("Cell text exceeds 10000 characters")
+        # Do not generate spreadsheet formulas or executable CSV expressions.
+        if value.lstrip().startswith(("=", "+", "-", "@")):
+            return "'" + value
+    elif isinstance(value, float) and not math.isfinite(value):
+        raise ValueError("Non-finite numbers are not supported")
+    return value
+
+
+@mcp.tool()
+def create_spreadsheet(name: str, headers: list[str], rows: list[list[str | int | float | bool | None]],
+                       confirmed: bool = False) -> dict:
+    """Create a new XLSX or CSV table with plain values (no formulas)."""
+    if not confirmed:
+        raise ValueError("Ask the user to approve writing this new document first")
+    if not headers or len(headers) > MAX_COLS or len(rows) > MAX_ROWS or len(rows) * len(headers) > 50_000:
+        raise ValueError("Table exceeds row or column limits")
+    if any(len(row) != len(headers) for row in rows):
+        raise ValueError("All rows must match the header width")
+    ext = file_path(name, output=True).suffix.lower()
+    values = [[spreadsheet_value(cell) for cell in row] for row in [headers, *rows]]
+    if ext == ".csv":
+        out = io.StringIO(newline="")
+        csv.writer(out).writerows(values)
+        return write_new(name, out.getvalue().encode("utf-8-sig"), confirmed)
+    if ext != ".xlsx":
+        raise ValueError("Choose .xlsx or .csv")
+    from openpyxl import Workbook
+    from openpyxl.styles import Font
+    book = Workbook()
+    sheet = book.active
+    sheet.title = "Data"
+    for row in values:
+        sheet.append(row)
+    for cell in sheet[1]:
+        cell.font = Font(bold=True)
+    sheet.freeze_panes = "A2"
+    sheet.auto_filter.ref = sheet.dimensions
+    buffer = io.BytesIO()
+    book.save(buffer)
+    return write_new(name, buffer.getvalue(), confirmed)
+
+
+@mcp.tool()
+def create_presentation(name: str, title: str, slides: list[dict[str, str]],
+                        confirmed: bool = False) -> dict:
+    """Create a simple editable PPTX. Each slide has title and body text."""
+    if not confirmed:
+        raise ValueError("Ask the user to approve writing this new document first")
+    if file_path(name, output=True).suffix.lower() != ".pptx":
+        raise ValueError("Choose a .pptx filename")
+    if not 1 <= len(slides) <= 30 or len(title) > 200:
+        raise ValueError("Choose 1–30 slides")
+    from pptx import Presentation
+    deck = Presentation()
+    cover = deck.slides.add_slide(deck.slide_layouts[0])
+    cover.shapes.title.text = title
+    for item in slides:
+        heading, body = item.get("title", ""), item.get("body", "")
+        if len(heading) > 200 or len(body) > 2000:
+            raise ValueError("Slide content exceeds limit")
+        slide = deck.slides.add_slide(deck.slide_layouts[1])
+        slide.shapes.title.text = heading
+        slide.placeholders[1].text = body
+    buffer = io.BytesIO()
+    deck.save(buffer)
+    return write_new(name, buffer.getvalue(), confirmed)
+
+
+if __name__ == "__main__":
+    mcp.run(transport="stdio")

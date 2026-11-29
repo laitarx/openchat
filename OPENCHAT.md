@@ -20,6 +20,11 @@ No provider, permission, authentication, billing, or session runtime code is mod
 - Local models: start LM Studio's local server or Ollama and configure its compatible provider using OpenCode's original provider configuration. Use the actual advertised model ID and server endpoint (typically LM Studio 127.0.0.1:1234, Ollama 127.0.0.1:11434). Do not assume tool calling or image input if the model does not support them. Local compute is separate from cloud quotas.
 - Windows: `script/start-openchat.ps1` starts the two existing development servers after dependency installation. This is not a packaged installer.
 
+## Additional features (0.4 development)
+
+- Optional [document/data tools](integrations/documents/README.md): read seven document formats plus JSON; summarize numeric CSV columns; produce new DOCX, XLSX, CSV, PPTX, Markdown and text. Explicit configuration and permission prompts required. No Python sandbox, PDF creation, OCR or embedded previews yet.
+- Fixed the Vite environment type error that prevented the earlier frontend build.
+
 ## Run locally (Windows PowerShell)
 
 Install Git and the Bun version pinned by the root package.json. Clone the fork:

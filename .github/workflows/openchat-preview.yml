@@ -49,3 +49,17 @@ jobs:
         run: |
           python3 -m py_compile integrations/comfyui/server.py
           python3 -m json.tool integrations/comfyui/opencode.example.json > /dev/null
+  documents:
+    if: github.repository == 'laitarx/openchat'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - name: Test document tools
+        working-directory: integrations/documents
+        run: |
+          python3 -m venv .venv
+          .venv/bin/python -m pip install -r requirements.txt
+          .venv/bin/python -m unittest -v test_documents
