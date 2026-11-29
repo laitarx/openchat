@@ -1,4 +1,5 @@
-import { createMemo, Show } from "solid-js"
+import { createMemo, For, Show } from "solid-js"
+import { relevantMemory } from "./memory-relevance"
 import { createStore } from "solid-js/store"
 import { Schema } from "effect"
 import { useLanguage } from "@/runtime/i18n/language"
@@ -13,8 +14,8 @@ import type { ComposerModel } from "@/composer/model"
 import { insertNote, MAX_NOTE_LENGTH } from "./context"
 import { OpenChatProfiles } from "./profiles"
 
-const Note = Persistence.struct({ text: Schema.String })
-const initial = { text: "" }
+const Note = Persistence.struct({ text: Schema.String, suggest: Schema.Boolean })
+const initial = { text: "", suggest: false }
 const labels = {
   en: {
     title: "Memory & project instructions",
@@ -30,6 +31,10 @@ const labels = {
     saved: "Saved note",
     changed: "Unsaved changes",
     loading: "Loading notes…",
+    suggest: "Suggest relevant saved paragraphs locally",
+    matches: "Relevant memory (review before inserting)",
+    insertMatch: "Insert this excerpt",
+    noMatch: "No relevant saved paragraph found.",
   },
   ar: {
     title: "الذاكرة وتعليمات المشروع",
@@ -45,6 +50,10 @@ const labels = {
     saved: "الملاحظة المحفوظة",
     changed: "تغييرات غير محفوظة",
     loading: "جارٍ تحميل الملاحظات…",
+    suggest: "اقتراح الملاحظات ذات الصلة محليًا",
+    matches: "ذاكرة ذات صلة (راجعها قبل الإدراج)",
+    insertMatch: "إدراج هذه الملاحظة",
+    noMatch: "لا توجد ملاحظة ذات صلة.",
   },
 }
 const buttonClass = "min-h-9 rounded-lg border border-v2-border-border-muted px-3 py-2 text-[13px] leading-4 hover:bg-v2-overlay-simple-overlay-hover disabled:opacity-50 focus-visible:-outline-offset-2"
@@ -98,12 +107,12 @@ function StoredNote(props: MemoryActions & { target: ReturnType<typeof Persist.g
 
   return (
     <Show when={ready()} fallback={<p role="status" class="text-xs">{copy().loading}</p>}>
-      <NoteEditor label={props.label} directory={props.directory} value={() => note.text} save={(text) => setNote("text", text)} composer={props.composer} allowed={props.allowed} onInserted={props.onInserted} />
+      <NoteEditor label={props.label} directory={props.directory} value={() => note.text} save={(text) => setNote("text", text)} suggest={() => note.suggest} setSuggest={(value) => setNote("suggest", value)} composer={props.composer} allowed={props.allowed} onInserted={props.onInserted} />
     </Show>
   )
 }
 
-function NoteEditor(props: MemoryActions & { label: string; directory?: string; value: () => string; save: (text: string) => void }) {
+function NoteEditor(props: MemoryActions & { label: string; directory?: string; value: () => string; save: (text: string) => void; suggest: () => boolean; setSuggest: (value: boolean) => void }) {
   const language = useLanguage()
   const platform = usePlatform()
   const copy = () => labels[language.locale() === "ar" ? "ar" : "en"]
@@ -111,9 +120,11 @@ function NoteEditor(props: MemoryActions & { label: string; directory?: string; 
   const canInsert = () =>
     props.allowed?.() !== false && !!props.value().trim() && props.composer.mode() === "normal" && !props.composer.uploads().length
 
-  function insert() {
+  const matches = createMemo(() => props.suggest() && props.composer.mode() === "normal" ? relevantMemory(props.value(), props.composer.value()) : [])
+
+  function insert(excerpt = props.value()) {
     if (!canInsert()) return
-    const prompt = insertNote(props.composer.parts(), props.value(), props.label)
+    const prompt = insertNote(props.composer.parts(), excerpt, props.label)
     const value = prompt.map((part) => "content" in part ? part.content : "").join("")
     props.composer.onInput(value, prompt, promptLength(prompt))
     props.onInserted?.()
@@ -148,10 +159,27 @@ function NoteEditor(props: MemoryActions & { label: string; directory?: string; 
       <div class="flex flex-wrap gap-2">
         <button type="button" class={buttonClass} disabled={draft.text === props.value()} onClick={() => props.save(draft.text)}>{copy().save}</button>
         <button type="button" class={buttonClass} disabled={!props.value()} onClick={() => { props.save(""); setDraft("text", "") }}>{copy().clear}</button>
-        <button type="button" class={buttonClass} disabled={!canInsert()} onClick={insert}>{copy().insert}</button>
+        <button type="button" class={buttonClass} disabled={!canInsert()} onClick={() => insert()}>{copy().insert}</button>
         <button type="button" class={buttonClass} disabled={!props.value()} onClick={copyNote}>{copy().copy}</button>
       </div>
       <p class="text-xs text-v2-text-text-muted">{draft.text !== props.value() ? copy().changed : copy().saved} · {draft.text.length}/{MAX_NOTE_LENGTH}</p>
+      <label class="flex items-center gap-2 text-xs">
+        <input type="checkbox" checked={props.suggest()} onChange={(event) => props.setSuggest(event.currentTarget.checked)} />
+        {copy().suggest}
+      </label>
+      <Show when={props.suggest() && props.composer.value().trim()}>
+        <section aria-label={copy().matches} class="flex flex-col gap-2 rounded-lg border border-v2-border-border-muted p-2">
+          <p class="text-xs font-medium">{copy().matches}</p>
+          <For each={matches()} fallback={<p class="text-xs text-v2-text-text-muted">{copy().noMatch}</p>}>
+            {(match) => (
+              <div class="flex flex-col gap-1">
+                <p dir="auto" class="whitespace-pre-wrap break-words text-xs">{match.text}</p>
+                <button type="button" class={buttonClass} disabled={!canInsert()} onClick={() => insert(match.text)}>{copy().insertMatch}</button>
+              </div>
+            )}
+          </For>
+        </section>
+      </Show>
     </div>
   )
 }

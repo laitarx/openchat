@@ -40,3 +40,5 @@ Total: 100. Keep acceptance evidence as links to exact CI run, platform and comm
 ## Verified baseline evidence
 
 Commit `400b0f064b315e1363d39d83a7b2163d7583e726`: [preview CI](https://github.com/laitarx/openchat/actions/runs/46251023158) passed. Browser scenarios for personal note persistence, explicit insertion/removal and chart table sorting pass against the mocked backend. Count 7/100 for these local UI scenarios (4 memory + 3 chart), not for provider or MCP round-trip scenarios. Document/search fixture tests and typecheck/build are partial evidence, not full scenario points. This is a conservative verified floor, not a percentage of source code implemented.
+
+Commit `cee610a4710114bbf791d03921b8d1735b0209d1`: [preview CI](https://github.com/laitarx/openchat/actions/runs/46251806026) passed the interactive calculator browser scenario in addition to the earlier three. Count 2 additional points (9/100 verified floor). PDF round trip and ComfyUI thumbnail/export fixture tests also pass, but the full documents/media scenarios require live integration and are not scored yet.

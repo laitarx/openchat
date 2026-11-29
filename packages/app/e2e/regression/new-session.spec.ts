@@ -1734,3 +1734,23 @@ test("OpenChat: custom assistant instructions are saved and inserted only explic
   await group.getByRole("button", { name: "Delete assistant" }).click()
   await expect(group.getByRole("option", { name: "Editor", exact: true })).toHaveCount(0)
 })
+
+test("OpenChat: opt-in memory suggestions insert only the selected relevant paragraph", async ({ page }) => {
+  const prompts: unknown[] = []
+  const view = await openDraft(page, { name: "OpenChatRelevantMemory", seed: { locale: "en" }, onPrompt: (prompt) => void prompts.push(prompt) })
+  await page.getByText("Memory & project instructions", { exact: true }).click()
+  const personal = page.getByRole("group", { name: "Personal memory", exact: true })
+  await personal.getByRole("textbox").fill("Python projects use pytest.\n\nMy palette is purple.")
+  await personal.getByRole("button", { name: "Save locally", exact: true }).click()
+  await view.editor.fill("Help with Python tests")
+  const suggestions = personal.getByRole("region", { name: "Relevant memory (review before inserting)", exact: true })
+  await expect(suggestions).toHaveCount(0)
+  await personal.getByRole("checkbox", { name: "Suggest relevant saved paragraphs locally" }).check()
+  await expect(suggestions).toContainText("Python projects use pytest.")
+  await expect(suggestions).not.toContainText("My palette is purple.")
+  await expect(view.editor).toHaveText("Help with Python tests")
+  await suggestions.getByRole("button", { name: "Insert this excerpt" }).click()
+  await expect(view.editor).toContainText("Python projects use pytest.")
+  await expect(view.editor).not.toContainText("My palette is purple.")
+  expect(prompts).toHaveLength(0)
+})
