@@ -1690,6 +1690,11 @@ test("OpenChat: saved personal memory survives reload and is inserted only by re
   await personal.getByRole("button", { name: "Insert saved note into draft", exact: true }).click()
   await expect(view.editor).toContainText("Prefer short replies.")
   expect(prompts).toHaveLength(0)
+  await personal.getByRole("button", { name: "Clear saved note", exact: true }).click()
+  await expect(personal.getByRole("textbox")).toHaveValue("")
+  await expect(personal.getByRole("button", { name: "Insert saved note into draft", exact: true })).toBeDisabled()
+  await expect(view.editor).toContainText("Prefer short replies.")
+  expect(prompts).toHaveLength(0)
 })
 
 test("OpenChat: Arabic suggestions fill a draft without sending it", async ({ page }) => {
