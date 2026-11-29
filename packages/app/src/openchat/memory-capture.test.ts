@@ -3,7 +3,7 @@ import { appendCandidate, memoryCandidate } from "./memory-capture"
 describe("OpenChat explicit memory capture", () => {
   test("only recognizes explicit English and Arabic requests", () => {
     expect(memoryCandidate("Remember that I prefer short replies.")).toBe("I prefer short replies.")
-    expect(memoryCandidate("تذكّر أنني أحب الشرح المبسط")).toBeUndefined()
+    expect(memoryCandidate("تذكّر أنني أحب الشرح المبسط")).toBe("أحب الشرح المبسط")
     expect(memoryCandidate("تذكر أن الشرح المختصر أفضل")).toBe("الشرح المختصر أفضل")
     expect(memoryCandidate("احفظ في الذاكرة: أفضل العربية")).toBe("أفضل العربية")
     for (const text of ["What do you remember?", "I like Python", "Remember: \nOther message", "Remember that my password is abc", "Remember: " + "a".repeat(501)])

@@ -284,3 +284,29 @@ test("OpenChat: interactive quiz grades answers locally and resets", async ({ pa
   await expect(section.getByRole("button", {name:"Grade quiz"})).toBeDisabled()
   await expect(section.getByRole("radio", {name:"4", exact:true})).not.toBeChecked()
 })
+
+test("OpenChat: interactive form validates and reviews local answers without executing markup", async ({ page }) => {
+  const form = { title: "Project intake", fields: [
+    { id: "name", label: "Project name", type: "text", required: true },
+    { id: "budget", label: "Budget", type: "number" },
+    { id: "style", label: "Style", type: "choice", options: ["Simple", "<img src=x onerror=alert(1)>"] },
+  ] }
+  await setupTimeline(page, { locale: "en", messages: [userMessage(), assistantMessage([textPart("prt_form", "~~~openchat-form\n" + JSON.stringify(form) + "\n~~~")])] })
+  const section = page.getByRole("region", { name: "Project intake" })
+  const review = section.getByRole("button", { name: "Review answers" })
+  await expect(review).toBeDisabled()
+  await section.getByRole("textbox", { name: /Project name/ }).fill("OpenChat")
+  await section.getByRole("spinbutton", { name: "Budget" }).fill("25")
+  await section.getByRole("combobox", { name: "Style" }).selectOption("Simple")
+  await review.click()
+  const result = section.getByRole("textbox", { name: "Answers JSON (copy manually)" })
+  await expect(result).toHaveValue(JSON.stringify({ name: "OpenChat", budget: 25, style: "Simple" }, null, 2))
+  await section.getByRole("combobox", { name: "Style" }).selectOption("<img src=x onerror=alert(1)>")
+  await expect(result).toHaveCount(0)
+  await review.click()
+  await expect(result).toHaveValue(JSON.stringify({ name: "OpenChat", budget: 25, style: "<img src=x onerror=alert(1)>" }, null, 2))
+  await expect(section.locator("img")).toHaveCount(0)
+  await section.getByRole("button", { name: "Reset form" }).click()
+  await expect(review).toBeDisabled()
+  await expect(result).toHaveCount(0)
+})

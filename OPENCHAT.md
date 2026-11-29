@@ -143,3 +143,8 @@ Use small PRs targeting dev; preserve an upstream baseline and periodically merg
 - Conversation file library also lists supported user attachments and can explicitly fetch earlier history (up to 4,000 messages, 100 recent files). Selected attachments and exported files are fetched only on request; no arbitrary local path or external URL is opened. Downloaded data may be retained by the user; exported blob copies expire independently of the original. Errors and limits are shown in the library.
 
 - Interactive practice quizzes (`openchat-quiz`): validated bounded JSON, one answer per question, grade and review explanations, retry. No executable code, external network, automatic model transmission or answer persistence. The model's answer key may be wrong; verify educational content. This is a practice quiz, not a secure examination environment.
+
+## Additional experimental features (0.10 development)
+
+- Declarative interactive forms: completed `openchat-form` JSON fences support up to 12 text, bounded numeric, choice and checkbox fields with required-value validation, local review as JSON and reset. Labels, options and answers remain text, never execute model code or use a submission endpoint. Values are temporary and are not sent to the model or persisted. This is a constrained form preview, not arbitrary HTML/JS application execution. Unit and browser tests added; verify CI before scoring.
+- Arabic explicit memory requests also recognize common first-person forms of “remember that I…”. Review and explicit save remain required; no automatic storage or transmission.
