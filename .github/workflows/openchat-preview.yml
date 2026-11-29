@@ -43,6 +43,17 @@ jobs:
       - name: Browser smoke tests (mock server)
         working-directory: packages/app
         run: bun run test:e2e:built --project chromium --grep "OpenChat:" --workers 1 --retries 0
+      - name: Existing application regression coverage
+        working-directory: packages/app
+        run: >
+          bun run test:e2e:built --project chromium --workers 2 --retries 0
+          e2e/user-story/model-selection-flow.spec.ts
+          e2e/regression/automations.spec.ts
+          e2e/regression/mcp-workspace-toggle.spec.ts
+          e2e/regression/mobile-composer-submit-focus.spec.ts
+          e2e/regression/mobile-model-pickers.spec.ts
+          e2e/regression/session-websearch-dock.spec.ts
+          e2e/regression/session-queue.spec.ts
   comfyui:
     if: github.repository == 'laitarx/openchat'
     runs-on: ubuntu-latest
@@ -99,6 +110,17 @@ jobs:
       - name: Test real OpenCode MCP registry
         working-directory: packages/core
         run: bun run script/test.ts test/mcp/openchat-documents.test.ts
+      - name: Core session, provider transport and automation regressions
+        working-directory: packages/core
+        run: >
+          bun run script/test.ts
+          test/session-archive.test.ts
+          test/session-search.test.ts
+          test/session-revert.test.ts
+          test/session-model-transport-live.test.ts
+          test/session-runner-retry.test.ts
+          test/automation.test.ts
+          test/automation-event.test.ts
   search:
     if: github.repository == 'laitarx/openchat'
     runs-on: ubuntu-latest

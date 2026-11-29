@@ -80,6 +80,8 @@ python script/setup-openchat-integrations.py --install
 
 Creates a Python environment and user-local data folders under `OpenChatData` in your home directory, and writes a disabled MCP configuration snippet for documents, search and ComfyUI. Review the snippet and merge the openchat_* entries into your existing config; enable only the tools you intend to use. This never overwrites active config or enables services automatically. Choose tools with `--only documents comfyui`; configure a nondefault ComfyUI port using `--comfy-port`, or a local Unicode font with `--pdf-font`. ComfyUI and SearXNG must be installed separately. The explicit --install flag accesses PyPI.
 
+The preview CI also runs selected upstream browser regression scenarios (model switching, MCP controls, scheduled-task UI, mobile composer/model controls, websearch dock and queued sessions) and core regression suites (archive/search/revert, local model protocol transport, retries and automation). These are regression guards, not claims of live provider or device operation.
+
 ## Acceptance gates
 
 See [the 100-point functional acceptance rubric](OPENCHAT-PARITY.md). Score only verified workflows; build or partial implementation alone does not count as full parity.
