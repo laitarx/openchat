@@ -3,7 +3,7 @@
 OpenChat is an independent, conversation-first fork of OpenCode, not an OpenAI product.
 Keep the upstream MIT license, attribution and provider authentication intact.
 
-## Current preview (0.8 development)
+## Current preview (0.9 development)
 
 The fork now enables its conversation-first interface by default. Use `VITE_OPENCHAT_CHAT_HOME=0` to build the original interface for comparison. The Arabic/English new-chat landing has a responsive rounded composer, draft-only suggestions, shortcuts to the real free-model picker, provider connection, full model catalog and usage dialog. New settings default to a vertical sidebar with New conversation, Sessions, Search, Automations and Settings actions. Existing saved layout choices are preserved.
 
@@ -125,3 +125,12 @@ See [the 100-point functional acceptance rubric](OPENCHAT-PARITY.md). Score only
 ## Security and upstream strategy
 
 Use small PRs targeting dev; preserve an upstream baseline and periodically merge upstream changes with regression checks. Never alter unrelated repositories, remove safeguards, bypass provider limits, or imitate OpenAI branding. This is a public fork: never commit private prompts, account data, tokens, machine paths or credentials. Use upstream auth and OS-backed storage where supported. Disable or isolate upstream publishing workflows before creating distribution artifacts; do not publish under upstream package identifiers.
+
+## Additional features (0.9 development)
+
+- Native workspace tools dashboard and opt-in local microphone recording, playback and WAV export. Browser tests exercise recording with Chromium's synthetic microphone; physical device and speech-model inference remain unverified.
+- Browser MCP integration tested on Windows with a separate sandboxed Chromium profile and a local test page.
+- Local Ollama inference passed an actual OpenCode session API integration test with a public small model. The generated loopback configuration uses a non-secret placeholder API-key string to accommodate the native provider schema; it is not a cloud credential.
+- Conversation files (`/openchat-files`): list supported file parts from loaded visible completed tool results, load saved bytes through the existing cache and preview image/audio/video blobs or download. It is not a global disk browser and cannot open an arbitrary generated path.
+- Readable text export (`/export-text`): bounded history pagination, excluding reverted turns, tool results, reasoning, system instructions and attachment bytes; native save dialog or local TXT download. Native JSON export remains available.
+- Unsigned Windows portable build is an experimental CI artifact, not an installer. No automatic updates or publication. Verify build status before use.

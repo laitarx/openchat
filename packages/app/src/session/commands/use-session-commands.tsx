@@ -26,6 +26,7 @@ import { OPENCHAT_ENABLED } from "@/openchat/config"
 import { useOpenChatSpeech } from "@/openchat/speech"
 import { collectOutputFiles } from "@/openchat/output-files"
 import { OpenChatOutputLibrary } from "@/openchat/output-library"
+import { fetchTranscript, saveTranscript } from "@/openchat/transcript"
 import {
   createCloseTabGuardState,
   createSessionCommandsState,
@@ -763,7 +764,44 @@ export const useSessionCommands = (actions: SessionCommandContext) => {
       })
     : undefined
 
+  const [exportingTranscript, setExportingTranscript] = createSignal(false)
+  let transcriptController: AbortController | undefined
+  const cancelTranscript = () => {
+    transcriptController?.abort()
+    transcriptController = undefined
+    setExportingTranscript(false)
+  }
+  createEffect(on(actions.session.identity.sessionKey, cancelTranscript, { defer: true }))
+  onCleanup(cancelTranscript)
+
+  async function exportTranscript() {
+    const id = actions.session.identity.params.id
+    if (!id || exportingTranscript()) return
+    const controller = new AbortController()
+    transcriptController = controller
+    setExportingTranscript(true)
+    const ar = language.locale() === "ar"
+    try {
+      const content = await fetchTranscript(serverSDK.api, id, controller.signal, ar)
+      if (controller.signal.aborted) return
+      const saved = await saveTranscript(platform, content)
+      if (saved && !controller.signal.aborted) showToast({ variant: "success", title: ar ? "تم تصدير نص المحادثة" : "Conversation text exported" })
+    } catch {
+      if (!controller.signal.aborted) showToast({ variant: "error", title: ar ? "تعذر تصدير المحادثة أو تجاوزت الحد" : "Conversation export failed or exceeded its limit" })
+    } finally {
+      if (transcriptController === controller) cancelTranscript()
+    }
+  }
+
   const messageCmds = () => [
+    ...(OPENCHAT_ENABLED ? [{
+      id: "openchat.transcript",
+      title: language.locale() === "ar" ? "تصدير نص المحادثة" : "Export conversation text",
+      category: "OpenChat",
+      slash: "export-text",
+      disabled: !actions.session.identity.params.id || exportingTranscript(),
+      onSelect: exportTranscript,
+    } satisfies CommandOption] : []),
     ...(speech ? speech.commands() : []),
     ...(OPENCHAT_ENABLED ? [{
       id: "openchat.files",

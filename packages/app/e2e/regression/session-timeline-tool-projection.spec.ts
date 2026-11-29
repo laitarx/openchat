@@ -196,3 +196,21 @@ test("OpenChat: conversation file library downloads saved tool result bytes", as
   expect(file.suggestedFilename()).toBe("report.txt")
   expect(await readFile((await file.path())!, "utf8")).toBe("Hello OpenChat")
 })
+
+test("OpenChat: export readable conversation text without tool outputs", async ({ page }) => {
+  await setupTimeline(page, { locale: "en", messages: [
+    userMessage([userText("My question مرحبًا")]),
+    assistantMessage([textPart("prt_export_text", "A visible answer"), toolPart("prt_export_private", "shell", "completed", { command: "private command" }, { output: "private result" })]),
+  ] })
+  const downloaded = page.waitForEvent("download")
+  await page.keyboard.press("ControlOrMeta+K")
+  const palette = page.getByRole("dialog")
+  await palette.getByRole("combobox").fill("Export conversation text")
+  await palette.getByRole("option", { name: /Export conversation text/ }).click()
+  const file = await downloaded
+  const content = await readFile((await file.path())!, "utf8")
+  expect(content).toContain("My question مرحبًا")
+  expect(content).toContain("A visible answer")
+  expect(content).not.toContain("private command")
+  expect(content).not.toContain("private result")
+})
