@@ -125,3 +125,23 @@ test("OpenChat: calculator updates locally and resets its inputs", async ({ page
   await calculator.getByRole("button", { name: "Reset", exact: true }).click()
   await expect(calculator.getByRole("status")).toHaveText("60 SAR")
 })
+
+test("OpenChat: editable writing draft downloads actual edited text and resets", async ({ page }) => {
+  await setupTimeline(page, {
+    locale: "en",
+    messages: [userMessage(), assistantMessage([textPart("prt_openchat_writing", "```openchat-writing\n{\"title\":\"Editable letter\",\"format\":\"markdown\",\"text\":\"Original paragraph\"}\n```")])],
+  })
+  const draft = page.getByRole("region", { name: "Editable letter", exact: true })
+  const editor = draft.getByRole("textbox", { name: "Editable draft", exact: true })
+  await expect(editor).toHaveValue("Original paragraph")
+  await editor.fill("Edited paragraph\nمرحبًا")
+  await expect(draft.getByText("Edited locally", { exact: true })).toBeVisible()
+  const downloaded = page.waitForEvent("download")
+  await draft.getByRole("button", { name: "Save draft", exact: true }).click()
+  const file = await downloaded
+  expect(file.suggestedFilename()).toBe("openchat-draft.md")
+  const path = await file.path()
+  expect(await Bun.file(path!).text()).toBe("Edited paragraph\nمرحبًا")
+  await draft.getByRole("button", { name: "Reset draft", exact: true }).click()
+  await expect(editor).toHaveValue("Original paragraph")
+})

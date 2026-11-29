@@ -48,6 +48,8 @@ import { parseOpenChatChart } from "@/openchat/chart-data"
 import { OpenChatChart } from "@/openchat/chart"
 import { parseCalculator } from "@/openchat/calculator-data"
 import { OpenChatCalculator } from "@/openchat/calculator"
+import { parseWriting } from "@/openchat/writing-data"
+import { OpenChatWriting } from "@/openchat/writing"
 
 /**
  * Renders one plugin contribution with its context and error isolation: a contribution that throws records the
@@ -272,7 +274,7 @@ function createCodeBlocks(
       return {
         renderers,
         items: actions,
-        render: new Set([...renderers.keys(), ...(OPENCHAT_ENABLED ? ["openchat-chart", "openchat-calculator"] : [])]),
+        render: new Set([...renderers.keys(), ...(OPENCHAT_ENABLED ? ["openchat-chart", "openchat-calculator", "openchat-writing"] : [])]),
         actions: new Set(actions.flatMap((item) => item.value.languages.map((language) => language.toLowerCase()))),
       }
     },
@@ -330,6 +332,11 @@ function createCodeBlocks(
         const calculator = parseCalculator(block.code)
         if (!calculator) return
         return runWithOwner(owner, () => render(() => <OpenChatCalculator calculator={calculator} />, target))
+      }
+      if (OPENCHAT_ENABLED && block.language === "openchat-writing") {
+        const writing = parseWriting(block.code)
+        if (!writing) return
+        return runWithOwner(owner, () => render(() => <OpenChatWriting writing={writing} />, target))
       }
       const item = untrack(current).renderers.get(block.language)
 

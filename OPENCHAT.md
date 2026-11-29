@@ -53,6 +53,8 @@ No provider, permission, authentication, billing, or session runtime code is mod
 
 - Optional [bounded Python execution](integrations/python/README.md): approved standard-library code in a local Docker Linux container without host mounts or network, with CPU/memory/time/output limits. Requires a trusted installed image and enabled permissions; not an unrestricted notebook or a perfect security sandbox. No file I/O to the host. CI exercises actual containers.
 
+- Editable writing cards in completed responses: bounded `openchat-writing` JSON containing a title, text and format. Edit, reset, copy or save the actual text as Markdown/TXT. No arbitrary HTML/JS rendering. Edits are temporary until explicitly saved or copied; no automatic transmission or version history. A browser test checks downloaded file content, including Unicode.
+
 ## Run locally (Windows PowerShell)
 
 Install Git and the Bun version pinned by the root package.json. Clone the fork:
