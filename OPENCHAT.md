@@ -69,6 +69,8 @@ No provider, permission, authentication, billing, or session runtime code is mod
 
 - Local microphone recorder in the tools dashboard: explicitly start/stop, listen to and discard or download a mono PCM WAV suitable for the optional local Faster-Whisper tool. Captures at most 60 seconds; no automatic upload or inference. Browser test uses Chromium's synthetic microphone, not a physical device.
 
+- Windows portable preview build: use the upstream CLI compiler to embed the OpenChat web app, add a separate-data foreground PowerShell launcher and create an unsigned Windows x64 ZIP with SHA256 after a compiled-engine smoke test. The CI artifact is a developer preview only, not an installer, Electron desktop app, or auto-update system. No publication to upstream channels. Review dependency licenses before distribution.
+
 ## Run locally (Windows PowerShell)
 
 Install Git, Python 3.10+ and the Bun version pinned by the root package.json. Clone and start:

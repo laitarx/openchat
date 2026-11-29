@@ -195,3 +195,49 @@ jobs:
           .venv/Scripts/python.exe -m pip install 'mcp>=1.12,<2'
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           .venv/Scripts/python.exe -m unittest -v test_browser
+  windows-portable:
+    if: github.repository == 'laitarx/openchat' && github.event_name == 'push'
+    runs-on: windows-latest
+    timeout-minutes: 35
+    env:
+      OPENCODE_CHANNEL: openchat
+      OPENCODE_VERSION: 0.0.0-openchat-preview
+      VITE_OPENCHAT_CHAT_HOME: "1"
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version-file: package.json
+      - name: Install pinned dependencies
+        run: bun install --frozen-lockfile
+      - name: Compile upstream engine with embedded OpenChat web UI
+        working-directory: packages/cli
+        run: bun run script/build.ts --single --skip-install
+      - name: Assemble unsigned portable preview
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path "$env:RUNNER_TEMP/OpenChatPortable" | Out-Null
+          Copy-Item packages/cli/dist/cli-windows-x64/bin/opencode.exe "$env:RUNNER_TEMP/OpenChatPortable/openchat-engine.exe"
+          Copy-Item script/windows-portable/* "$env:RUNNER_TEMP/OpenChatPortable/"
+          Copy-Item LICENSE "$env:RUNNER_TEMP/OpenChatPortable/LICENSE"
+          "OPENCHAT_TEST_PORTABLE_EXE=$env:RUNNER_TEMP/OpenChatPortable/openchat-engine.exe" >> $env:GITHUB_ENV
+      - name: Test compiled server and embedded UI
+        working-directory: script
+        env:
+          OPENCHAT_TEST_LAUNCH: "1"
+        run: python -m unittest -v test_start_openchat
+      - name: Create preview archive and SHA256
+        shell: pwsh
+        run: |
+          Compress-Archive -Path "$env:RUNNER_TEMP/OpenChatPortable/*" -DestinationPath "$env:RUNNER_TEMP/OpenChat-Windows-x64.zip"
+          (Get-FileHash "$env:RUNNER_TEMP/OpenChat-Windows-x64.zip" -Algorithm SHA256).Hash | Set-Content "$env:RUNNER_TEMP/OpenChat-Windows-x64.sha256"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: OpenChat-Windows-x64-preview
+          path: |
+            ${{ runner.temp }}/OpenChat-Windows-x64.zip
+            ${{ runner.temp }}/OpenChat-Windows-x64.sha256
+          if-no-files-found: error
+          retention-days: 14

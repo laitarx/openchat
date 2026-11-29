@@ -44,9 +44,12 @@ class LauncherTest(unittest.TestCase):
 
     @unittest.skipUnless(os.environ.get("OPENCHAT_TEST_LAUNCH") == "1", "requires built source app")
     def test_real_engine_serves_built_web_app_with_auth(self):
-        self.assertTrue(launcher.APP_INDEX.is_file())
-        bun = shutil.which("bun")
-        self.assertIsNotNone(bun)
+        portable = os.environ.get("OPENCHAT_TEST_PORTABLE_EXE")
+        if portable:
+            self.assertTrue(Path(portable).is_file())
+        else:
+            self.assertTrue(launcher.APP_INDEX.is_file())
+            self.assertIsNotNone(shutil.which("bun"))
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve() / "isolated"
             env = launcher.isolated_environment(root, dict(os.environ))
@@ -59,7 +62,8 @@ class LauncherTest(unittest.TestCase):
             origin = f"http://127.0.0.1:{port}"
             opener = build_opener(ProxyHandler({}))
             with tempfile.TemporaryFile() as log:
-                process = subprocess.Popen(launcher.server_command(bun, port), cwd=launcher.REPO, env=env,
+                command = [portable, "serve", "--hostname", "127.0.0.1", "--port", str(port)] if portable else launcher.server_command(shutil.which("bun"), port)
+                process = subprocess.Popen(command, cwd=root if portable else launcher.REPO, env=env,
                                            stdout=log, stderr=log, stdin=subprocess.DEVNULL)
                 try:
                     deadline = time.monotonic() + 45
