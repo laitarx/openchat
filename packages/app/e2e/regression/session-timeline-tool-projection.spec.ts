@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test"
 import { timelinePresets } from "@opencode/session-ui/timeline/detail"
-import { assistantMessage, partUpdated, setupTimeline, textPart, toolPart, userMessage } from "../utils/timeline"
+import { assistantMessage, partUpdated, setupTimeline, textPart, toolPart, userMessage, userText } from "../utils/timeline"
 
 test("keeps shell and question failures in their Used group", async ({ page }) => {
   const shellID = "prt_transition_error_shell"
@@ -144,4 +144,32 @@ test("OpenChat: editable writing draft downloads actual edited text and resets",
   expect(await Bun.file(path!).text()).toBe("Edited paragraph\nمرحبًا")
   await draft.getByRole("button", { name: "Reset draft", exact: true }).click()
   await expect(editor).toHaveValue("Original paragraph")
+})
+
+test("OpenChat: explicit memory request from the last message requires review and save", async ({ page }) => {
+  await setupTimeline(page, {
+    locale: "en",
+    messages: [userMessage([userText("Remember that I prefer short replies.")]), assistantMessage([textPart("prt_openchat_remember", "Understood.")])],
+  })
+  async function openMemory() {
+    await page.keyboard.press("ControlOrMeta+K")
+    const palette = page.getByRole("dialog")
+    await palette.getByRole("combobox").fill("Memory & project instructions")
+    await palette.getByRole("option", { name: /Memory & project instructions/ }).click()
+  }
+  await openMemory()
+  const personal = page.getByRole("group", { name: "Personal memory", exact: true })
+  const note = personal.getByRole("textbox", { name: "Personal memory", exact: true })
+  await expect(note).toHaveValue("")
+  await expect(personal.getByRole("region", { name: "Memory request from your last visible message" })).toContainText("I prefer short replies.")
+  await personal.getByRole("button", { name: "Add to note for review" }).click()
+  await expect(note).toHaveValue("I prefer short replies.")
+  await expect(personal.getByText(/Unsaved changes/)).toBeVisible()
+  await personal.getByRole("button", { name: "Save locally", exact: true }).click()
+  await expect(personal.getByText(/Saved note/)).toBeVisible()
+  await page.reload()
+  await expect(page.locator('[data-component="composer-editor"]')).toBeEditable()
+  await openMemory()
+  await expect(note).toHaveValue("I prefer short replies.")
+  await expect(personal.getByRole("button", { name: "Add to note for review" })).toBeDisabled()
 })

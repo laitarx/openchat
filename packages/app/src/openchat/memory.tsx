@@ -14,6 +14,7 @@ import type { ComposerModel } from "@/composer/model"
 import { insertNote, MAX_NOTE_LENGTH } from "./context"
 import { OpenChatProfiles } from "./profiles"
 import { encodeNoteBackup, parseNoteBackup } from "./note-backup"
+import { appendCandidate } from "./memory-capture"
 
 const Note = Persistence.struct({ text: Schema.String, suggest: Schema.Boolean })
 const initial = { text: "", suggest: false }
@@ -42,6 +43,9 @@ const labels = {
     backupInput: "Backup JSON to restore",
     previewBackup: "Preview restored note",
     invalidBackup: "Invalid backup or wrong note type.",
+    candidate: "Memory request from your last visible message",
+    candidateHelp: "Review this explicit remember request. It is not saved until you edit and save the note; avoid storing secrets.",
+    addCandidate: "Add to note for review",
   },
   ar: {
     title: "الذاكرة وتعليمات المشروع",
@@ -67,13 +71,16 @@ const labels = {
     backupInput: "JSON النسخة المراد استعادتها",
     previewBackup: "معاينة الملاحظة المستعادة",
     invalidBackup: "نسخة غير صالحة أو نوع الملاحظة مختلف.",
+    candidate: "طلب تذكّر من رسالتك الأخيرة الظاهرة",
+    candidateHelp: "راجع طلب التذكر الصريح. لن يُحفظ حتى تعدّل الملاحظة وتحفظها. لا تحفظ معلومات سرية.",
+    addCandidate: "إضافة للملاحظة للمراجعة",
   },
 }
 const buttonClass = "min-h-9 rounded-lg border border-v2-border-border-muted px-3 py-2 text-[13px] leading-4 hover:bg-v2-overlay-simple-overlay-hover disabled:opacity-50 focus-visible:-outline-offset-2"
 
 type MemoryActions = { composer: ComposerModel; allowed?: () => boolean; onInserted?: () => void }
 
-export function OpenChatMemory(props: MemoryActions & { directory: () => string; expanded?: boolean }) {
+export function OpenChatMemory(props: MemoryActions & { directory: () => string; expanded?: boolean; candidate?: string }) {
   const language = useLanguage()
   const sdk = useServerSDK()
   const copy = () => labels[language.locale() === "ar" ? "ar" : "en"]
@@ -87,7 +94,7 @@ export function OpenChatMemory(props: MemoryActions & { directory: () => string;
       <summary class="cursor-pointer text-sm font-medium">{copy().title}</summary>
       <p class="my-3 text-xs leading-5 text-v2-text-text-muted">{copy().help}</p>
       <div class="flex flex-col gap-4">
-        <StoredNote target={Persist.global("openchat.personal-note.v1")} label={copy().personal} composer={props.composer} allowed={props.allowed} onInserted={props.onInserted} />
+        <StoredNote target={Persist.global("openchat.personal-note.v1")} label={copy().personal} candidate={props.candidate} composer={props.composer} allowed={props.allowed} onInserted={props.onInserted} />
         <Show when={project()} keyed>
           {(target) => (
             <>
@@ -113,19 +120,19 @@ export function OpenChatMemory(props: MemoryActions & { directory: () => string;
   )
 }
 
-function StoredNote(props: MemoryActions & { target: ReturnType<typeof Persist.global>; label: string; directory?: string }) {
+function StoredNote(props: MemoryActions & { target: ReturnType<typeof Persist.global>; label: string; directory?: string; candidate?: string }) {
   const [note, setNote, , ready] = persisted(props.target, Note, initial)
   const language = useLanguage()
   const copy = () => labels[language.locale() === "ar" ? "ar" : "en"]
 
   return (
     <Show when={ready()} fallback={<p role="status" class="text-xs">{copy().loading}</p>}>
-      <NoteEditor label={props.label} directory={props.directory} value={() => note.text} save={(text) => setNote("text", text)} suggest={() => note.suggest} setSuggest={(value) => setNote("suggest", value)} composer={props.composer} allowed={props.allowed} onInserted={props.onInserted} />
+      <NoteEditor label={props.label} directory={props.directory} candidate={props.candidate} value={() => note.text} save={(text) => setNote("text", text)} suggest={() => note.suggest} setSuggest={(value) => setNote("suggest", value)} composer={props.composer} allowed={props.allowed} onInserted={props.onInserted} />
     </Show>
   )
 }
 
-function NoteEditor(props: MemoryActions & { label: string; directory?: string; value: () => string; save: (text: string) => void; suggest: () => boolean; setSuggest: (value: boolean) => void }) {
+function NoteEditor(props: MemoryActions & { label: string; directory?: string; candidate?: string; value: () => string; save: (text: string) => void; suggest: () => boolean; setSuggest: (value: boolean) => void }) {
   const language = useLanguage()
   const platform = usePlatform()
   const copy = () => labels[language.locale() === "ar" ? "ar" : "en"]
@@ -158,6 +165,19 @@ function NoteEditor(props: MemoryActions & { label: string; directory?: string; 
 
   return (
     <div role="group" aria-label={props.label} class="flex flex-col gap-2">
+      <Show when={props.candidate}>
+        {(candidate) => (
+          <section aria-label={copy().candidate} class="flex flex-col gap-2 rounded-lg border border-v2-border-border-muted p-2">
+            <p class="text-xs font-medium">{copy().candidate}</p>
+            <p dir="auto" class="whitespace-pre-wrap break-words text-sm">{candidate()}</p>
+            <p class="text-xs text-v2-text-text-muted">{copy().candidateHelp}</p>
+            <button type="button" class={buttonClass} disabled={appendCandidate(draft.text, candidate()) === undefined} onClick={() => {
+              const next = appendCandidate(draft.text, candidate())
+              if (next !== undefined) setDraft("text", next)
+            }}>{copy().addCandidate}</button>
+          </section>
+        )}
+      </Show>
       <label class="flex flex-col gap-2">
         <span class="text-sm font-medium">{props.label}</span>
         <Show when={props.directory}>

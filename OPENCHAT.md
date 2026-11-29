@@ -55,6 +55,8 @@ No provider, permission, authentication, billing, or session runtime code is mod
 
 - Editable writing cards in completed responses: bounded `openchat-writing` JSON containing a title, text and format. Edit, reset, copy or save the actual text as Markdown/TXT. No arbitrary HTML/JS rendering. Edits are temporary until explicitly saved or copied; no automatic transmission or version history. A browser test checks downloaded file content, including Unicode.
 
+- Review explicit memory requests: when opening the memory dialog in an existing chat, recognize a bounded single-line English/Arabic remember request in the last visible user message. The user may append it to the unsaved personal note, edit and explicitly save. Some obvious secret terms are excluded; this is not a general secret detector. No background extraction, automatic saving or automatic sending.
+
 ## Run locally (Windows PowerShell)
 
 Install Git, Python 3.10+ and the Bun version pinned by the root package.json. Clone and start:

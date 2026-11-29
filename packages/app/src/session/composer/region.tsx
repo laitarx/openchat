@@ -31,6 +31,7 @@ import { useComposerCommands } from "@/composer/commands"
 import { Dialog, DialogBody, DialogHeader, DialogTitle } from "@opencode/ui/dialog"
 import { OPENCHAT_ENABLED } from "@/openchat/config"
 import { OpenChatMemory } from "@/openchat/memory"
+import { memoryCandidate } from "@/openchat/memory-capture"
 import { useSessionCommands } from "../commands/use-session-commands"
 import type { SessionModel } from "../model"
 import type { SessionScreenLayout } from "../screen-layout"
@@ -389,13 +390,14 @@ export function createActiveSessionRegion(input: {
           const current = active()
           if (!current || !editableMemory()) return
           const directory = location().current?.project.canonical ?? location().directory
+          const candidate = memoryCandidate(input.timeline.lastUserMessage()?.text)
           void dialog.show(() => (
             <Dialog size="large" fit>
               <DialogHeader closeLabel={language.t("common.close")}>
                 <DialogTitle>{memoryTitle()}</DialogTitle>
               </DialogHeader>
               <DialogBody class="min-h-0 overflow-y-auto">
-                <OpenChatMemory composer={current.composer} directory={() => directory} expanded allowed={() => active() === current && editableMemory()} onInserted={() => dialog.close()} />
+                <OpenChatMemory composer={current.composer} directory={() => directory} candidate={candidate} expanded allowed={() => active() === current && editableMemory()} onInserted={() => dialog.close()} />
               </DialogBody>
             </Dialog>
           ))
