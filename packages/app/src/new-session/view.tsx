@@ -41,6 +41,9 @@ import { BaseBranchPicker } from "./workspace/selector"
 import { NewSessionBrickBreaker } from "./brick-breaker"
 import { NewSessionPinBoard } from "./pin-board"
 import { NewSessionWordmark } from "./wordmark"
+import { OPENCHAT_ENABLED } from "@/openchat/config"
+import { OpenChatQuickActions, OpenChatWelcome } from "@/openchat/welcome"
+import "./openchat.css"
 import {
   createWordmarkState,
   selectBrickBreaker,
@@ -66,8 +69,7 @@ export function NewSessionView(props: {
   )
 
   const settings = useSettings()
-  const language = useLanguage()
-  const chatHome = import.meta.env.VITE_OPENCHAT_CHAT_HOME === "1"
+  const chatHome = OPENCHAT_ENABLED
 
   const [wordmark, setWordmark] = createSignal(createWordmarkState(false))
   const [logo, setLogo] = createSignal<HTMLDivElement>()
@@ -95,6 +97,7 @@ export function NewSessionView(props: {
       <div
         ref={panel}
         data-component="new-session"
+        data-openchat={chatHome ? "" : undefined}
         data-focus-scope
         class="relative isolate flex-1 min-h-0 overflow-hidden rounded-[10px] bg-v2-background-bg-base shadow-[var(--v2-elevation-raised)]"
       >
@@ -102,7 +105,7 @@ export function NewSessionView(props: {
           active={props.composer.state.drag === "active"}
           input={props.composer.model.selection.current()?.capabilities.input}
         />
-        <div class="absolute inset-x-0 top-[25.375%] flex justify-center px-6">
+        <div data-scrollable={chatHome ? "" : undefined} class={chatHome ? "openchat-landing-content" : "absolute inset-x-0 top-[25.375%] flex justify-center px-6"}>
           <div class={chatHome ? "w-full max-w-[760px] px-0" : NEW_SESSION_CONTENT_WIDTH}>
             <Show
               when={chatHome}
@@ -116,18 +119,7 @@ export function NewSessionView(props: {
                 />
               }
             >
-              <header data-slot="openchat-welcome" class="flex flex-col items-center gap-3 text-center">
-                <span class="text-sm font-medium tracking-wide text-v2-text-text-muted" lang="en" dir="ltr">
-                  OpenChat
-                </span>
-                <h1
-                  lang={language.locale() === "ar" ? "ar" : "en"}
-                  dir="auto"
-                  class="text-[clamp(24px,4cqw,36px)] font-medium leading-[1.25] text-v2-text-text-base"
-                >
-                  {language.locale() === "ar" ? "كيف أقدر أساعدك اليوم؟" : "What can I help you with?"}
-                </h1>
-              </header>
+              <OpenChatWelcome />
             </Show>
             <div class="mt-8 flex flex-col gap-3">
               <div data-slot="new-session-composer" class="flex flex-col gap-1">
@@ -149,6 +141,9 @@ export function NewSessionView(props: {
               </div>
               <Show when={props.project.empty()}>
                 <PromptProjectAddButton controller={props.project} />
+              </Show>
+              <Show when={chatHome}>
+                <OpenChatQuickActions composer={props.composer} />
               </Show>
             </div>
           </div>

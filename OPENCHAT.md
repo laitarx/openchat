@@ -3,11 +3,13 @@
 OpenChat is an independent, conversation-first fork of OpenCode, not an OpenAI product.
 Keep the upstream MIT license, attribution and provider authentication intact.
 
-## Current preview (phase 1)
+## Current preview (0.2)
 
-The existing `packages/app` SolidJS frontend is reused, including its real composer, provider and model selection, workspace selection, MCP controls and existing session engine. The opt-in `VITE_OPENCHAT_CHAT_HOME=1` build switch replaces the animated new-session wordmark with a compact OpenChat greeting (Arabic when the locale is Arabic, English otherwise) and constrains the landing composer width to 760px. Without the switch, the upstream landing remains unchanged. No provider, permissions, authentication, billing, or session runtime code is modified.
+The fork now enables its conversation-first interface by default. Use `VITE_OPENCHAT_CHAT_HOME=0` to build the original interface for comparison. The Arabic/English new-chat landing has a responsive rounded composer, draft-only suggestions, shortcuts to the real free-model picker, provider connection, full model catalog and usage dialog. New settings default to a vertical sidebar with New conversation, Sessions, Search, Automations and Settings actions. Existing saved layout choices are preserved.
 
-This is a first UI increment, not a completed ChatGPT replacement. Build and browser checks have not been executed as part of the initial API-only commits.
+OpenChat itself requires no subscription. Available free cloud models can be chosen through the original free picker. Local or external models use the existing provider connection/configuration mechanism. Model availability, authentication, quota and billing remain controlled by the provider. Kimi K3.1 Pro is not guaranteed to be free or available. A local model must fit the user's hardware and be served by an installed runtime. OpenChat does not route paid requests through unauthorized endpoints or bypass provider quotas.
+
+No provider, permission, authentication, billing, or session runtime code is modified. Build and browser checks have not yet been executed. This is an initial fork interface, not a complete replacement for ChatGPT.
 
 ## Run locally (Windows PowerShell)
 
@@ -25,7 +27,6 @@ In a second terminal, from the repository root:
 
 ```powershell
 cd packages/app
-$env:VITE_OPENCHAT_CHAT_HOME = "1"
 bun dev -- --port 4444
 ```
 
@@ -34,16 +35,16 @@ Open http://localhost:4444. Do not expose the local service to untrusted network
 ## Acceptance gates
 
 - Run `bun run check` from the root, then `bun typecheck` and `bun run build` from packages/app.
-- Compare preview on/off: new draft, Arabic RTL and English LTR, narrow and wide windows, light/dark, keyboard navigation.
+- Compare default and upstream (VITE_OPENCHAT_CHAT_HOME=0): new draft, Arabic RTL and English LTR, narrow and wide windows, light/dark, keyboard navigation.
 - Verify prompt submission, cancel, attachment handling, provider/model picker, project/worktree selection, and existing permission prompts.
-- Confirm a real OpenCode Go request with the selected available model using a user-authorized account. Do not publish credentials or use a paid account in CI.
+- Verify a real available free model without Go, a configured local model if installed, and optionally a paid provider only with user authorization. Do not publish credentials or use a paid account in CI.
 - Keep upstream behavior intact with the switch off; inspect applicable existing E2E tests and follow app AGENTS.md and test skills before adding regression tests.
 - No release or merge until verification.
 
 ## Phases
 
-1. Foundation: upstream source, branch, opt-in draft landing. **Implementation started; checks pending.**
-2. Conversation-first shell: session history/search, project grouping, simplified sidebar, composer and transcript layout; preserve accessibility and benchmark timeline changes.
+1. Foundation: upstream source, branch, default draft landing and provider shortcuts. **Code committed; checks pending.**
+2. Conversation-first shell: vertical default, new conversation/history/search/settings shortcuts implemented. Project grouping and transcript redesign remain; preserve accessibility and benchmark timeline changes.
 3. Model and tools: actual provider catalog, reasoning options, attachments, existing agents, MCP, permission UI and truthful usage indicators.
 4. Personal workspace: user-controlled local memory, project instructions, deletion/export, separate scopes and no secret retention.
 5. Research and browser: explicit permissions, citations, cancellation, provider cost visibility; only supported integrations.

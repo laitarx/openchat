@@ -1,8 +1,8 @@
 interface ImportMetaEnv {
   /** Vite's `base`, the path the build is served under, such as `/opencode/`; `/` at the root. */
   readonly BASE_URL: string
-  /** Opt-in OpenChat conversation-first landing preview. */
-  readonly VITE_OPENCHAT_CHAT_HOME?: "1"
+  /** OpenChat interface is enabled by default; set to 0 for upstream UI. */
+  readonly VITE_OPENCHAT_CHAT_HOME?: "0" | "1"
   readonly VITE_OPENCODE_SERVER_MODE?: "none" | "origin"
   readonly VITE_OPENCODE_SERVER_HOST: string
   readonly VITE_OPENCODE_SERVER_PORT: string

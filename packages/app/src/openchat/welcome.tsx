@@ -1,0 +1,109 @@
+import { For, Show } from "solid-js"
+import { useDialog } from "@opencode/ui/context/dialog"
+import { useCommand } from "@/shell/commands/command"
+import { useLanguage } from "@/runtime/i18n/language"
+import { DialogSelectModelUnpaid } from "@/providers/models/unpaid"
+import type { ComposerModel } from "@/composer/model"
+
+const copy = {
+  en: {
+    title: "What can I help you with?",
+    note: "No OpenChat subscription required. Model providers may have their own costs and limits.",
+    free: "Free models",
+    connect: "Connect a provider",
+    models: "All available models",
+    usage: "Usage",
+    suggestions: [
+      { label: "Learn something", prompt: "Explain this topic step by step: " },
+      { label: "Write or brainstorm", prompt: "Help me brainstorm ideas for " },
+      { label: "Review code", prompt: "Review the relevant code and suggest improvements. Do not change files yet." },
+      { label: "Plan a project", prompt: "Create a practical step-by-step plan for " },
+    ],
+  },
+  ar: {
+    title: "كيف أقدر أساعدك اليوم؟",
+    note: "لا يتطلب OpenChat اشتراكًا. قد يفرض مزود النموذج تكاليف أو حدودًا خاصة به.",
+    free: "النماذج المجانية",
+    connect: "ربط مزود نموذج",
+    models: "كل النماذج المتاحة",
+    usage: "الاستهلاك",
+    suggestions: [
+      { label: "تعلم شيئًا جديدًا", prompt: "اشرح لي هذا الموضوع خطوة بخطوة: " },
+      { label: "الكتابة والأفكار", prompt: "ساعدني في اقتراح أفكار حول " },
+      { label: "مراجعة الكود", prompt: "راجع الكود المعني واقترح تحسينات دون تعديل الملفات الآن." },
+      { label: "التخطيط لمشروع", prompt: "ضع لي خطة عملية خطوة بخطوة من أجل " },
+    ],
+  },
+}
+
+export function OpenChatWelcome() {
+  const language = useLanguage()
+  const content = () => copy[language.locale() === "ar" ? "ar" : "en"]
+
+  return (
+    <header data-slot="openchat-welcome" class="flex flex-col items-center gap-3 text-center">
+      <span class="text-sm font-medium tracking-wide text-v2-text-text-muted" lang="en" dir="ltr">
+        OpenChat
+      </span>
+      <h1 dir="auto" lang={language.locale() === "ar" ? "ar" : "en"} class="text-[clamp(24px,4cqw,36px)] font-medium leading-[1.25] text-v2-text-text-base">
+        {content().title}
+      </h1>
+    </header>
+  )
+}
+
+const actionClass =
+  "min-h-9 rounded-lg border border-v2-border-border-muted px-3 py-2 text-start text-[13px] leading-[var(--line-height-compact)] text-v2-text-text-base hover:bg-v2-overlay-simple-overlay-hover focus-visible:-outline-offset-2"
+
+export function OpenChatQuickActions(props: { composer: ComposerModel }) {
+  const language = useLanguage()
+  const command = useCommand()
+  const dialog = useDialog()
+  const content = () => copy[language.locale() === "ar" ? "ar" : "en"]
+  const blank = () =>
+    props.composer.mode() === "normal" &&
+    !props.composer.value().trim() &&
+    props.composer.parts().every((part) => part.type === "text") &&
+    props.composer.uploads().length === 0
+
+  function fill(prompt: string) {
+    if (!blank()) return
+    props.composer.onInput(prompt, [{ type: "text", content: prompt, start: 0, end: prompt.length }], prompt.length)
+    props.composer.restoreFocus(prompt.length)
+  }
+
+  return (
+    <section data-slot="openchat-quick-actions" class="flex flex-col gap-3">
+      <Show when={blank()}>
+        <div class="grid grid-cols-2 gap-2 @max-[420px]:grid-cols-1">
+          <For each={content().suggestions}>
+            {(item) => (
+              <button type="button" class={actionClass} onClick={() => fill(item.prompt)}>
+                {item.label}
+              </button>
+            )}
+          </For>
+        </div>
+      </Show>
+      <div class="flex flex-wrap justify-center gap-2">
+        <button
+          type="button"
+          class={actionClass}
+          onClick={() => void dialog.show(() => <DialogSelectModelUnpaid model={props.composer.model.selection} />)}
+        >
+          {content().free}
+        </button>
+        <button type="button" class={actionClass} onClick={() => command.trigger("provider.connect")}>
+          {content().connect}
+        </button>
+        <button type="button" class={actionClass} onClick={() => command.trigger("model.choose")}>
+          {content().models}
+        </button>
+        <button type="button" class={actionClass} onClick={() => command.trigger("usage.view")}>
+          {content().usage}
+        </button>
+      </div>
+      <p dir="auto" class="text-center text-xs leading-5 text-v2-text-text-muted">{content().note}</p>
+    </section>
+  )
+}
