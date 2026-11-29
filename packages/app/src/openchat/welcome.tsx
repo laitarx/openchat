@@ -18,6 +18,8 @@ const copy = {
       { label: "Write or brainstorm", prompt: "Help me brainstorm ideas for " },
       { label: "Review code", prompt: "Review the relevant code and suggest improvements. Do not change files yet." },
       { label: "Plan a project", prompt: "Create a practical step-by-step plan for " },
+      { label: "Research a topic", prompt: "Research the following topic using available search and browser tools. Check primary sources and dates, cite accessible source URLs, separate facts from uncertainty, and say if web access is unavailable. Topic: " },
+      { label: "Analyze files", prompt: "Analyze the files I provide. Identify the source of each finding, state limitations and ask before modifying anything. Goal: " },
     ],
   },
   ar: {
@@ -32,6 +34,8 @@ const copy = {
       { label: "الكتابة والأفكار", prompt: "ساعدني في اقتراح أفكار حول " },
       { label: "مراجعة الكود", prompt: "راجع الكود المعني واقترح تحسينات دون تعديل الملفات الآن." },
       { label: "التخطيط لمشروع", prompt: "ضع لي خطة عملية خطوة بخطوة من أجل " },
+      { label: "البحث والتحقق", prompt: "ابحث في الموضوع التالي باستخدام أدوات البحث والتصفح المتاحة. تحقق من المصادر الأولية والتواريخ، وأرفق روابط المصادر، وافصل الحقائق عن الاستنتاجات، وصرّح إن لم يتوفر البحث عبر الإنترنت. الموضوع: " },
+      { label: "تحليل الملفات", prompt: "حلل الملفات التي أرفقها، واذكر مصدر كل نتيجة والقيود، ولا تعدّل أي ملف دون إذني. الهدف: " },
     ],
   },
 }

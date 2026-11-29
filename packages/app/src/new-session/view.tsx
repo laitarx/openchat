@@ -43,6 +43,7 @@ import { NewSessionPinBoard } from "./pin-board"
 import { NewSessionWordmark } from "./wordmark"
 import { OPENCHAT_ENABLED } from "@/openchat/config"
 import { OpenChatQuickActions, OpenChatWelcome } from "@/openchat/welcome"
+import { OpenChatMemory } from "@/openchat/memory"
 import "./openchat.css"
 import {
   createWordmarkState,
@@ -144,6 +145,7 @@ export function NewSessionView(props: {
               </Show>
               <Show when={chatHome}>
                 <OpenChatQuickActions composer={props.composer} />
+                <OpenChatMemory composer={props.composer} directory={props.workspace.project.root} />
               </Show>
             </div>
           </div>

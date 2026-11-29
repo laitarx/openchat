@@ -3,13 +3,22 @@
 OpenChat is an independent, conversation-first fork of OpenCode, not an OpenAI product.
 Keep the upstream MIT license, attribution and provider authentication intact.
 
-## Current preview (0.2)
+## Current preview (0.3)
 
 The fork now enables its conversation-first interface by default. Use `VITE_OPENCHAT_CHAT_HOME=0` to build the original interface for comparison. The Arabic/English new-chat landing has a responsive rounded composer, draft-only suggestions, shortcuts to the real free-model picker, provider connection, full model catalog and usage dialog. New settings default to a vertical sidebar with New conversation, Sessions, Search, Automations and Settings actions. Existing saved layout choices are preserved.
 
 OpenChat itself requires no subscription. Available free cloud models can be chosen through the original free picker. Local or external models use the existing provider connection/configuration mechanism. Model availability, authentication, quota and billing remain controlled by the provider. Kimi K3.1 Pro is not guaranteed to be free or available. A local model must fit the user's hardware and be served by an installed runtime. OpenChat does not route paid requests through unauthorized endpoints or bypass provider quotas.
 
 No provider, permission, authentication, billing, or session runtime code is modified. Build and browser checks have not yet been executed. This is an initial fork interface, not a complete replacement for ChatGPT.
+
+## Additional features (0.3)
+
+- Personal memory and project instructions: saved on the local client using the existing persistence layer. Project notes are scoped by server and project root. Save, clear, copy and explicitly insert into the visible draft. No automatic memory extraction or automatic transmission. Previously sent notes remain in their conversation until that conversation is deleted.
+- Research and file analysis: additional editable draft templates requiring actual sources and tool availability; these are not a separate Deep Research engine or new web provider.
+- Local generation: optional ComfyUI MCP bridge in [integrations/comfyui](integrations/comfyui/README.md) for approved image/video workflows. Requires a running ComfyUI and Python MCP SDK; output metadata only.
+- Existing native session export is available from the session command palette (or /export). Existing MCP, model, automation, browser and permission capabilities remain dependent on the selected server and integrations.
+- Local models: start LM Studio's local server or Ollama and configure its compatible provider using OpenCode's original provider configuration. Use the actual advertised model ID and server endpoint (typically LM Studio 127.0.0.1:1234, Ollama 127.0.0.1:11434). Do not assume tool calling or image input if the model does not support them. Local compute is separate from cloud quotas.
+- Windows: `script/start-openchat.ps1` starts the two existing development servers after dependency installation. This is not a packaged installer.
 
 ## Run locally (Windows PowerShell)
 
@@ -46,10 +55,10 @@ Open http://localhost:4444. Do not expose the local service to untrusted network
 1. Foundation: upstream source, branch, default draft landing and provider shortcuts. **Code committed; checks pending.**
 2. Conversation-first shell: vertical default, new conversation/history/search/settings shortcuts implemented. Project grouping and transcript redesign remain; preserve accessibility and benchmark timeline changes.
 3. Model and tools: actual provider catalog, reasoning options, attachments, existing agents, MCP, permission UI and truthful usage indicators.
-4. Personal workspace: user-controlled local memory, project instructions, deletion/export, separate scopes and no secret retention.
-5. Research and browser: explicit permissions, citations, cancellation, provider cost visibility; only supported integrations.
-6. Local media and models: optional LM Studio/Ollama/ComfyUI connectors, verified capability detection.
-7. Windows distribution: own app identity and update channel, signed installers where available, upstream licensing and secure secret storage.
+4. Personal workspace: explicit local notes, project scope, clear/copy and visible draft insertion implemented; automatic memory extraction and cross-device synchronization remain out of scope.
+5. Research and browser: source-aware draft templates implemented; independent research engine and browser-specific testing remain.
+6. Local media and models: optional ComfyUI MCP bridge added; local provider setup uses upstream configuration. Live tests and embedded previews remain.
+7. Windows distribution: dev launcher added. Separate desktop identity, isolated update channel and signed installer still pending.
 
 ## Security and upstream strategy
 

@@ -1,0 +1,142 @@
+import { createMemo, Show } from "solid-js"
+import { createStore } from "solid-js/store"
+import { Schema } from "effect"
+import { useLanguage } from "@/runtime/i18n/language"
+import { useServerSDK } from "@/runtime/server/client"
+import { usePlatform } from "@/runtime/platform/platform"
+import { Persist, persisted } from "@/runtime/persistence/storage"
+import { Persistence } from "@/runtime/persistence/schema"
+import { writeClipboard } from "@opencode/session-ui/copy"
+import { showToast } from "@/shell/notifications/toast"
+import { promptLength } from "@/composer/prompt-parts"
+import type { ComposerModel } from "@/composer/model"
+import { insertNote, MAX_NOTE_LENGTH } from "./context"
+
+const Note = Persistence.struct({ text: Schema.String })
+const initial = { text: "" }
+const labels = {
+  en: {
+    title: "Memory & project instructions",
+    help: "Saved on this client. Nothing is added to a request automatically. Insert only what you want to share with the selected model. Do not store passwords or API keys.",
+    personal: "Personal memory",
+    project: "Project instructions",
+    save: "Save locally",
+    clear: "Clear saved note",
+    insert: "Insert saved note into draft",
+    copy: "Copy saved note",
+    copied: "Note copied",
+    failed: "Could not copy note",
+    saved: "Saved note",
+    changed: "Unsaved changes",
+    loading: "Loading notes…",
+  },
+  ar: {
+    title: "الذاكرة وتعليمات المشروع",
+    help: "تُحفظ الملاحظات في هذا التطبيق محليًا. لا تُرسل تلقائيًا. أدرج فقط ما تريد مشاركته مع النموذج المختار. لا تحفظ كلمات المرور أو مفاتيح API هنا.",
+    personal: "الذاكرة الشخصية",
+    project: "تعليمات المشروع",
+    save: "حفظ محلي",
+    clear: "مسح الملاحظة المحفوظة",
+    insert: "إدراج الملاحظة في المسودة",
+    copy: "نسخ الملاحظة المحفوظة",
+    copied: "تم نسخ الملاحظة",
+    failed: "تعذر نسخ الملاحظة",
+    saved: "الملاحظة المحفوظة",
+    changed: "تغييرات غير محفوظة",
+    loading: "جارٍ تحميل الملاحظات…",
+  },
+}
+const buttonClass = "min-h-9 rounded-lg border border-v2-border-border-muted px-3 py-2 text-[13px] leading-4 hover:bg-v2-overlay-simple-overlay-hover disabled:opacity-50 focus-visible:-outline-offset-2"
+
+export function OpenChatMemory(props: { composer: ComposerModel; directory: () => string }) {
+  const language = useLanguage()
+  const sdk = useServerSDK()
+  const copy = () => labels[language.locale() === "ar" ? "ar" : "en"]
+  const project = createMemo(() => {
+    const directory = props.directory()
+    return directory ? { directory, scope: sdk.scope } : undefined
+  })
+
+  return (
+    <details data-slot="openchat-memory" class="rounded-xl border border-v2-border-border-muted p-3 text-v2-text-text-base">
+      <summary class="cursor-pointer text-sm font-medium">{copy().title}</summary>
+      <p class="my-3 text-xs leading-5 text-v2-text-text-muted">{copy().help}</p>
+      <div class="flex flex-col gap-4">
+        <StoredNote target={Persist.global("openchat.personal-note.v1")} label={copy().personal} composer={props.composer} />
+        <Show when={project()} keyed>
+          {(target) => (
+            <StoredNote
+              target={Persist.serverWorkspace(target.scope, target.directory, "openchat.project-note.v1")}
+              label={copy().project}
+              directory={target.directory}
+              composer={props.composer}
+            />
+          )}
+        </Show>
+      </div>
+    </details>
+  )
+}
+
+function StoredNote(props: { target: ReturnType<typeof Persist.global>; label: string; directory?: string; composer: ComposerModel }) {
+  const [note, setNote, , ready] = persisted(props.target, Note, initial)
+  const language = useLanguage()
+  const copy = () => labels[language.locale() === "ar" ? "ar" : "en"]
+
+  return (
+    <Show when={ready()} fallback={<p role="status" class="text-xs">{copy().loading}</p>}>
+      <NoteEditor label={props.label} directory={props.directory} value={() => note.text} save={(text) => setNote("text", text)} composer={props.composer} />
+    </Show>
+  )
+}
+
+function NoteEditor(props: { label: string; directory?: string; value: () => string; save: (text: string) => void; composer: ComposerModel }) {
+  const language = useLanguage()
+  const platform = usePlatform()
+  const copy = () => labels[language.locale() === "ar" ? "ar" : "en"]
+  const [draft, setDraft] = createStore({ text: props.value() })
+  const canInsert = () => !!props.value().trim() && props.composer.mode() === "normal" && !props.composer.uploads().length
+
+  function insert() {
+    if (!canInsert()) return
+    const prompt = insertNote(props.composer.parts(), props.value(), props.label)
+    const value = prompt.map((part) => "content" in part ? part.content : "").join("")
+    props.composer.onInput(value, prompt, promptLength(prompt))
+    props.composer.restoreFocus(promptLength(prompt))
+  }
+
+  function copyNote() {
+    const result = platform.writeClipboardText
+      ? platform.writeClipboardText(props.value()).then(() => true)
+      : writeClipboard(props.value())
+    void result.then(
+      (ok) => showToast({ variant: ok ? "success" : "error", title: ok ? copy().copied : copy().failed }),
+      () => showToast({ variant: "error", title: copy().failed }),
+    )
+  }
+
+  return (
+    <div class="flex flex-col gap-2">
+      <label class="flex flex-col gap-2">
+        <span class="text-sm font-medium">{props.label}</span>
+        <Show when={props.directory}>
+          <bdi class="break-all text-xs text-v2-text-text-muted">{props.directory}</bdi>
+        </Show>
+        <textarea
+          class="min-h-24 w-full resize-y rounded-lg border border-v2-border-border-muted bg-v2-background-bg-base p-3 text-sm leading-5"
+          dir="auto"
+          maxLength={MAX_NOTE_LENGTH}
+          value={draft.text}
+          onInput={(event) => setDraft("text", event.currentTarget.value)}
+        />
+      </label>
+      <div class="flex flex-wrap gap-2">
+        <button type="button" class={buttonClass} disabled={draft.text === props.value()} onClick={() => props.save(draft.text)}>{copy().save}</button>
+        <button type="button" class={buttonClass} disabled={!props.value()} onClick={() => { props.save(""); setDraft("text", "") }}>{copy().clear}</button>
+        <button type="button" class={buttonClass} disabled={!canInsert()} onClick={insert}>{copy().insert}</button>
+        <button type="button" class={buttonClass} disabled={!props.value()} onClick={copyNote}>{copy().copy}</button>
+      </div>
+      <p class="text-xs text-v2-text-text-muted">{draft.text !== props.value() ? copy().changed : copy().saved} · {draft.text.length}/{MAX_NOTE_LENGTH}</p>
+    </div>
+  )
+}

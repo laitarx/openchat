@@ -1,0 +1,19 @@
+{
+  "mcp": {
+    "servers": {
+      "comfyui": {
+        "type": "local",
+        "protocol": "legacy",
+        "command": [
+          "python",
+          "C:/OpenChat/integrations/comfyui/server.py"
+        ],
+        "environment": {
+          "OPENCHAT_COMFY_PORT": "8188",
+          "OPENCHAT_COMFY_WORKFLOWS": "C:/OpenChat/workflows"
+        },
+        "disabled": true
+      }
+    }
+  }
+}
