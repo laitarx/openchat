@@ -203,6 +203,7 @@ export const world = Effect.gen(function* () {
           Location.node,
           Tool.node,
           McpTool.node,
+          BlobStore.node,
           plugins(!input.unconfigured),
         ]),
         [
