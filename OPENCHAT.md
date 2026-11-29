@@ -45,6 +45,8 @@ No provider, permission, authentication, billing, or session runtime code is mod
 - Bounded CSV/XLSX table inspection and grouped statistics with chart-ready output. Actual stdio MCP subprocess test exercises document generation, reading and aggregation. This is a controlled analysis tool, not an unrestricted Python sandbox.
 - Selected search sources can be read via the opt-in HTTPS source reader. `research_collect` runs a bounded, progress-reporting evidence collection workflow across multiple queries and distinct source domains. The model must synthesize the evidence; no full autonomous research report engine yet.
 
+- Personal/project note backup: copy a versioned plaintext JSON backup, paste a compatible backup as an unsaved preview, and explicitly save. No credentials, profiles, history or automatic relevance settings are exported by this tool. Browser tests check restore and isolation of notes/presets across projects and server scopes.
+
 ## Run locally (Windows PowerShell)
 
 Install Git and the Bun version pinned by the root package.json. Clone the fork:

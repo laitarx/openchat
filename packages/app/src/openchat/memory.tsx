@@ -13,6 +13,7 @@ import { promptLength } from "@/composer/prompt-parts"
 import type { ComposerModel } from "@/composer/model"
 import { insertNote, MAX_NOTE_LENGTH } from "./context"
 import { OpenChatProfiles } from "./profiles"
+import { encodeNoteBackup, parseNoteBackup } from "./note-backup"
 
 const Note = Persistence.struct({ text: Schema.String, suggest: Schema.Boolean })
 const initial = { text: "", suggest: false }
@@ -35,6 +36,12 @@ const labels = {
     matches: "Relevant memory (review before inserting)",
     insertMatch: "Insert this excerpt",
     noMatch: "No relevant saved paragraph found.",
+    backup: "Backup & restore note",
+    backupHelp: "Copy a plaintext backup and keep it private. Paste a compatible backup to preview it in this note editor; nothing is saved until Save locally. The relevance preference is not imported.",
+    exportBackup: "Copy backup JSON",
+    backupInput: "Backup JSON to restore",
+    previewBackup: "Preview restored note",
+    invalidBackup: "Invalid backup or wrong note type.",
   },
   ar: {
     title: "الذاكرة وتعليمات المشروع",
@@ -54,6 +61,12 @@ const labels = {
     matches: "ذاكرة ذات صلة (راجعها قبل الإدراج)",
     insertMatch: "إدراج هذه الملاحظة",
     noMatch: "لا توجد ملاحظة ذات صلة.",
+    backup: "نسخ الملاحظة واستعادتها",
+    backupHelp: "انسخ نسخة نصية واحتفظ بها بخصوصية. الصق نسخة متوافقة لمعاينتها في محرر الملاحظة؛ لا تُحفظ حتى تضغط حفظ محلي. لا يُستورد إعداد الاقتراحات.",
+    exportBackup: "نسخ JSON الاحتياطي",
+    backupInput: "JSON النسخة المراد استعادتها",
+    previewBackup: "معاينة الملاحظة المستعادة",
+    invalidBackup: "نسخة غير صالحة أو نوع الملاحظة مختلف.",
   },
 }
 const buttonClass = "min-h-9 rounded-lg border border-v2-border-border-muted px-3 py-2 text-[13px] leading-4 hover:bg-v2-overlay-simple-overlay-hover disabled:opacity-50 focus-visible:-outline-offset-2"
@@ -116,7 +129,9 @@ function NoteEditor(props: MemoryActions & { label: string; directory?: string; 
   const language = useLanguage()
   const platform = usePlatform()
   const copy = () => labels[language.locale() === "ar" ? "ar" : "en"]
-  const [draft, setDraft] = createStore({ text: props.value() })
+  const [draft, setDraft] = createStore({ text: props.value(), backup: "" })
+  const kind = () => props.directory ? "project" as const : "personal" as const
+  const restored = createMemo(() => parseNoteBackup(draft.backup, kind()))
   const canInsert = () =>
     props.allowed?.() !== false && !!props.value().trim() && props.composer.mode() === "normal" && !props.composer.uploads().length
 
@@ -131,10 +146,10 @@ function NoteEditor(props: MemoryActions & { label: string; directory?: string; 
     props.composer.restoreFocus(promptLength(prompt))
   }
 
-  function copyNote() {
+  function copyNote(text = props.value()) {
     const result = platform.writeClipboardText
-      ? platform.writeClipboardText(props.value()).then(() => true)
-      : writeClipboard(props.value())
+      ? platform.writeClipboardText(text).then(() => true)
+      : writeClipboard(text)
     void result.then(
       (ok) => showToast({ variant: ok ? "success" : "error", title: ok ? copy().copied : copy().failed }),
       () => showToast({ variant: "error", title: copy().failed }),
@@ -160,13 +175,32 @@ function NoteEditor(props: MemoryActions & { label: string; directory?: string; 
         <button type="button" class={buttonClass} disabled={draft.text === props.value()} onClick={() => props.save(draft.text)}>{copy().save}</button>
         <button type="button" class={buttonClass} disabled={!props.value()} onClick={() => { props.save(""); setDraft("text", "") }}>{copy().clear}</button>
         <button type="button" class={buttonClass} disabled={!canInsert()} onClick={() => insert()}>{copy().insert}</button>
-        <button type="button" class={buttonClass} disabled={!props.value()} onClick={copyNote}>{copy().copy}</button>
+        <button type="button" class={buttonClass} disabled={!props.value()} onClick={() => copyNote()}>{copy().copy}</button>
       </div>
       <p class="text-xs text-v2-text-text-muted">{draft.text !== props.value() ? copy().changed : copy().saved} · {draft.text.length}/{MAX_NOTE_LENGTH}</p>
       <label class="flex items-center gap-2 text-xs">
         <input type="checkbox" checked={props.suggest()} onChange={(event) => props.setSuggest(event.currentTarget.checked)} />
         {copy().suggest}
       </label>
+      <details class="rounded-lg border border-v2-border-border-muted p-2">
+        <summary class="cursor-pointer text-xs font-medium">{copy().backup}</summary>
+        <div class="mt-2 flex flex-col gap-2">
+          <p class="text-xs leading-5 text-v2-text-text-muted">{copy().backupHelp}</p>
+          <button type="button" class={buttonClass} onClick={() => copyNote(encodeNoteBackup(kind(), props.value()))}>{copy().exportBackup}</button>
+          <label class="flex flex-col gap-1 text-xs">
+            {copy().backupInput}
+            <textarea dir="ltr" class="w-full min-h-20 resize-y rounded-lg border border-v2-border-border-muted bg-v2-background-bg-base p-2 text-xs" maxLength={30000} value={draft.backup} onInput={(event) => setDraft("backup", event.currentTarget.value)} />
+          </label>
+          <Show when={draft.backup.trim() && restored() === undefined}>
+            <p role="status" class="text-xs text-v2-text-text-muted">{copy().invalidBackup}</p>
+          </Show>
+          <button type="button" class={buttonClass} disabled={restored() === undefined} onClick={() => {
+            const text = restored()
+            if (text === undefined) return
+            setDraft({ text, backup: "" })
+          }}>{copy().previewBackup}</button>
+        </div>
+      </details>
       <Show when={props.suggest() && props.composer.value().trim()}>
         <section aria-label={copy().matches} class="flex flex-col gap-2 rounded-lg border border-v2-border-border-muted p-2">
           <p class="text-xs font-medium">{copy().matches}</p>
