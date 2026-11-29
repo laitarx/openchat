@@ -1,5 +1,5 @@
 /** Keep the upstream interface available for regression checks and power users. */
-export function openchatEnabled(value: "0" | "1" | undefined) {
+export function openchatEnabled(value: string | undefined) {
   return value !== "0"
 }
 
