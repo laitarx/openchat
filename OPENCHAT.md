@@ -3,26 +3,26 @@
 OpenChat is an independent, conversation-first fork of OpenCode, not an OpenAI product.
 Keep the upstream MIT license, attribution and provider authentication intact.
 
-## Current preview (0.3)
+## Current preview (0.5 development)
 
 The fork now enables its conversation-first interface by default. Use `VITE_OPENCHAT_CHAT_HOME=0` to build the original interface for comparison. The Arabic/English new-chat landing has a responsive rounded composer, draft-only suggestions, shortcuts to the real free-model picker, provider connection, full model catalog and usage dialog. New settings default to a vertical sidebar with New conversation, Sessions, Search, Automations and Settings actions. Existing saved layout choices are preserved.
 
 OpenChat itself requires no subscription. Available free cloud models can be chosen through the original free picker. Local or external models use the existing provider connection/configuration mechanism. Model availability, authentication, quota and billing remain controlled by the provider. Kimi K3.1 Pro is not guaranteed to be free or available. A local model must fit the user's hardware and be served by an installed runtime. OpenChat does not route paid requests through unauthorized endpoints or bypass provider quotas.
 
-No provider, permission, authentication, billing, or session runtime code is modified. Build and browser checks have not yet been executed. This is an initial fork interface, not a complete replacement for ChatGPT.
+No provider, permission, authentication, billing, or session runtime code is modified. The 0.4 baseline passed preview CI including three browser smoke tests; live provider tests remain pending. This is an initial fork interface, not a complete replacement for ChatGPT.
 
 ## Additional features (0.3)
 
 - Personal memory and project instructions: saved on the local client using the existing persistence layer. Project notes are scoped by server and project root. Save, clear, copy and explicitly insert into the visible draft. On an existing conversation, find Memory & project instructions in the command palette (or /openchat-memory). No automatic memory extraction or automatic transmission. Previously sent notes remain in their conversation until that conversation is deleted.
 - Research and file analysis: additional editable draft templates requiring actual sources and tool availability; these are not a separate Deep Research engine or new web provider.
-- Local generation: optional ComfyUI MCP bridge in [integrations/comfyui](integrations/comfyui/README.md) for approved image/video workflows. Requires a running ComfyUI and Python MCP SDK; output metadata only.
+- Local generation: optional ComfyUI MCP bridge in [integrations/comfyui](integrations/comfyui/README.md) for approved image/video workflows. Requires a running ComfyUI and Python MCP SDK; output metadata, image thumbnails and local image/video export in 0.5.
 - Existing native session export is available from the session command palette (or /export). Existing MCP, model, automation, browser and permission capabilities remain dependent on the selected server and integrations.
 - Local models: start LM Studio's local server or Ollama and configure its compatible provider using OpenCode's original provider configuration. Use the actual advertised model ID and server endpoint (typically LM Studio 127.0.0.1:1234, Ollama 127.0.0.1:11434). Do not assume tool calling or image input if the model does not support them. Local compute is separate from cloud quotas.
 - Windows: `script/start-openchat.ps1` starts the two existing development servers after dependency installation. This is not a packaged installer.
 
 ## Additional features (0.4 development)
 
-- Optional [document/data tools](integrations/documents/README.md): read seven document formats plus JSON; summarize numeric CSV columns; produce new DOCX, XLSX, CSV, PPTX, Markdown and text. Explicit configuration and permission prompts required. No Python sandbox, PDF creation, OCR or embedded previews yet.
+- Optional [document/data tools](integrations/documents/README.md): read seven document formats plus JSON; summarize numeric CSV columns; produce new DOCX, XLSX, CSV, PPTX, Markdown and text. Explicit configuration and permission prompts required. PDF writing was added in 0.5; no Python sandbox or OCR yet.
 - Fixed the Vite environment type error that prevented the earlier frontend build.
 - Read the latest completed reply aloud with the command palette or `/read-aloud`, and stop with Stop reading aloud. Uses only voices reported as local by the operating system/browser. No microphone, remote TTS, or live voice mode is added. No speech is generated automatically.
 
@@ -30,6 +30,11 @@ No provider, permission, authentication, billing, or session runtime code is mod
 - Browser smoke tests for the Arabic quick prompt and local memory persistence/explicit insertion use the upstream mocked server harness.
 
 - Declarative interactive charts in the conversation: completed `openchat-chart` code fences with JSON title, optional unit and up to 30 signed finite values render a bar chart with a sortable table view. Invalid inputs fall back to code; no model-generated HTML or JS executes. A draft template explains the format.
+
+## Additional features (0.5 development)
+
+- Paginated PDF creation with optional user-configured Unicode font and text shaping. Latin PDF round-trip tests added; Arabic font and layout need real visual checks.
+- ComfyUI: image thumbnail as real MCP image content and local export of selected generated image/video. Bounded, no overwrite, only jobs submitted through the running bridge. Live GPU and client preview remain unverified.
 
 ## Run locally (Windows PowerShell)
 

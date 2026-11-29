@@ -1,0 +1,94 @@
+import io
+import json
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+import tempfile
+from threading import Thread
+import unittest
+from unittest.mock import patch
+from urllib.parse import urlsplit, parse_qs
+
+from PIL import Image
+import server
+
+
+class Handler(BaseHTTPRequestHandler):
+    def send_bytes(self, data, kind):
+        self.send_response(200)
+        self.send_header("Content-Type", kind)
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_POST(self):
+        data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        self.server.submitted = data
+        self.send_bytes(b'{"prompt_id":"job-1","number":1}', "application/json")
+
+    def do_GET(self):
+        parts = urlsplit(self.path)
+        if parts.path == "/history/job-1":
+            self.send_bytes(json.dumps({"job-1": {"outputs": {"9": {"images": [
+                {"filename": "result.png", "subfolder": "", "type": "output"},
+                {"filename": "../hidden.png", "subfolder": "", "type": "output"}
+            ]}}}}).encode(), "application/json")
+        elif parts.path == "/view":
+            self.server.selected = parse_qs(parts.query)
+            self.send_bytes(self.server.media, "image/png")
+        else:
+            self.send_error(404)
+
+    def log_message(self, *args):
+        pass
+
+
+class ComfyTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        root = Path(self.tmp.name)
+        (root / "demo.json").write_text(json.dumps({"1": {"class_type": "CLIPTextEncode", "inputs": {"text": "before"}}}))
+        self.http = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        buffer = io.BytesIO()
+        Image.new("RGB", (40, 20), "red").save(buffer, format="PNG")
+        self.http.media = buffer.getvalue()
+        self.addCleanup(self.http.server_close)
+        thread = Thread(target=self.http.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(thread.join)
+        self.addCleanup(self.http.shutdown)
+        for name, value in {"ROOT": root, "EXPORT_ROOT": root / "export", "BASE": f"http://127.0.0.1:{self.http.server_port}"}.items():
+            ctx = patch.object(server, name, value)
+            ctx.start()
+            self.addCleanup(ctx.stop)
+        server.JOBS.clear()
+        self.addCleanup(server.JOBS.clear)
+
+    def test_real_http_submission_preview_export(self):
+        with self.assertRaises(ValueError):
+            server.comfy_submit("demo.json", "1", "after")
+        answer = server.comfy_submit("demo.json", "1", "after", True)
+        self.assertEqual(self.http.submitted["prompt"]["1"]["inputs"]["text"], "after")
+        self.assertEqual(answer["prompt_id"], "job-1")
+        preview = server.comfy_preview("job-1", "9")
+        self.assertEqual(preview.to_image_content().mimeType, "image/jpeg")
+        self.assertEqual(self.http.selected["filename"], ["result.png"])
+        with self.assertRaises(ValueError):
+            server.comfy_export("job-1", "9")
+        result = server.comfy_export("job-1", "9", confirmed=True)
+        self.assertEqual(Path(result["path"]).read_bytes(), self.http.media)
+        with self.assertRaises(FileExistsError):
+            server.comfy_export("job-1", "9", confirmed=True)
+
+    def test_unowned_and_traversal_rejected(self):
+        with self.assertRaises(ValueError):
+            server.comfy_preview("job-1", "9")
+        server.comfy_submit("demo.json", "1", "after", True)
+        with self.assertRaises(ValueError):
+            server.comfy_preview("job-1", "9", 1)
+        self.http.media = b"not an image"
+        with self.assertRaises(Exception):
+            server.comfy_preview("job-1", "9")
+
+
+if __name__ == "__main__":
+    unittest.main()

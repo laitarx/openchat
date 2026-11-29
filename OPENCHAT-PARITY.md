@@ -36,3 +36,7 @@ Target: ChatGPT application capabilities, not model intelligence or name/brand p
 | Distribution | 2 | Cross-device sync or documented working mobile/PWA and session recovery. |
 
 Total: 100. Keep acceptance evidence as links to exact CI run, platform and commit, plus reproducible live-integration procedure without credentials. Do not confuse compile success with functional parity. No score is a release approval; release gates include security review, complete build and real smoke tests.
+
+## Verified baseline evidence
+
+Commit `400b0f064b315e1363d39d83a7b2163d7583e726`: [preview CI](https://github.com/laitarx/openchat/actions/runs/46251023158) passed. Browser scenarios for personal note persistence, explicit insertion/removal and chart table sorting pass against the mocked backend. Count 7/100 for these local UI scenarios (4 memory + 3 chart), not for provider or MCP round-trip scenarios. Document/search fixture tests and typecheck/build are partial evidence, not full scenario points. This is a conservative verified floor, not a percentage of source code implemented.

@@ -55,6 +55,12 @@ jobs:
         run: |
           python3 -m py_compile integrations/comfyui/server.py
           python3 -m json.tool integrations/comfyui/opencode.example.json > /dev/null
+      - name: Test media bridge over fixture HTTP
+        working-directory: integrations/comfyui
+        run: |
+          python3 -m venv .venv
+          .venv/bin/python -m pip install -r requirements.txt
+          .venv/bin/python -m unittest -v test_comfyui
   documents:
     if: github.repository == 'laitarx/openchat'
     runs-on: ubuntu-latest

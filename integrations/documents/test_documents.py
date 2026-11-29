@@ -51,6 +51,19 @@ class DocumentsTest(unittest.TestCase):
         server.create_presentation("slides.pptx", "Deck", [{"title": "Topic", "body": "Details"}], True)
         self.assertIn("Details", server.read_document("slides.pptx")["text"])
 
+    def test_pdf_generation_round_trip(self):
+        with self.assertRaises(ValueError):
+            server.create_pdf("report.pdf", "Report", ["Hello PDF"])
+        with patch.dict("os.environ", {"OPENCHAT_PDF_FONT": ""}):
+            with self.assertRaises(ValueError):
+                server.create_pdf("arabic.pdf", "تقرير", ["مرحبا"], True)
+            result = server.create_pdf("report.pdf", "Report", ["Hello PDF"], True)
+            self.assertTrue(result["created"])
+            self.assertTrue((self.root / "report.pdf").read_bytes().startswith(b"%PDF"))
+            self.assertIn("Hello PDF", server.read_document("report.pdf")["text"])
+            with self.assertRaises(FileExistsError):
+                server.create_pdf("report.pdf", "Report", ["Overwrite"], True)
+
     def test_pagination(self):
         (self.root / "a.txt").write_text("abcdef")
         self.assertEqual(server.read_document("a.txt", 0, 3)["next_offset"], 3)

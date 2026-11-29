@@ -278,5 +278,47 @@ def create_presentation(name: str, title: str, slides: list[dict[str, str]],
     return write_new(name, buffer.getvalue(), confirmed)
 
 
+@mcp.tool()
+def create_pdf(name: str, title: str, paragraphs: list[str], confirmed: bool = False) -> dict:
+    """Create a paginated PDF. Unicode text requires a user-configured TrueType/OpenType font."""
+    if not confirmed:
+        raise ValueError("Ask the user to approve writing this new document first")
+    if file_path(name, output=True).suffix.lower() != ".pdf":
+        raise ValueError("Choose a .pdf filename")
+    if len(title) > 200 or len(paragraphs) > 200 or sum(map(len, paragraphs)) > 40000:
+        raise ValueError("PDF content exceeds limit")
+    from fpdf import FPDF
+    from fpdf.enums import XPos, YPos
+
+    font = os.environ.get("OPENCHAT_PDF_FONT")
+    pdf = FPDF()
+    pdf.set_auto_page_break(auto=True, margin=18)
+    pdf.set_margins(18, 18, 18)
+    pdf.add_page()
+    if font:
+        font_path = Path(font).expanduser()
+        if not font_path.is_file() or font_path.suffix.lower() not in {".ttf", ".otf"}:
+            raise ValueError("Configure OPENCHAT_PDF_FONT with a valid local TTF or OTF file")
+        family = "OpenChatDocument"
+        pdf.add_font(family, fname=str(font_path))
+        pdf.set_text_shaping(True)
+    else:
+        family = "Helvetica"
+        try:
+            "\n".join([title, *paragraphs]).encode("latin-1")
+        except UnicodeEncodeError as exc:
+            raise ValueError("Configure OPENCHAT_PDF_FONT to render Unicode, including Arabic") from exc
+    pdf.set_title(title)
+    pdf.set_creator("OpenChat")
+    pdf.set_font(family, size=19)
+    pdf.multi_cell(0, 10, title, new_x=XPos.LMARGIN, new_y=YPos.NEXT, align="R" if any("\u0600" <= c <= "\u06ff" for c in title) else "L")
+    pdf.ln(4)
+    pdf.set_font(family, size=12)
+    for paragraph in paragraphs:
+        pdf.multi_cell(0, 6, paragraph, new_x=XPos.LMARGIN, new_y=YPos.NEXT, align="R" if any("\u0600" <= c <= "\u06ff" for c in paragraph) else "L")
+        pdf.ln(2)
+    return write_new(name, bytes(pdf.output()), confirmed)
+
+
 if __name__ == "__main__":
     mcp.run(transport="stdio")

@@ -10,7 +10,8 @@
         ],
         "environment": {
           "OPENCHAT_COMFY_PORT": "8188",
-          "OPENCHAT_COMFY_WORKFLOWS": "C:/OpenChat/workflows"
+          "OPENCHAT_COMFY_WORKFLOWS": "C:/OpenChat/workflows",
+          "OPENCHAT_COMFY_EXPORTS": "C:/OpenChat/media"
         },
         "disabled": true
       }

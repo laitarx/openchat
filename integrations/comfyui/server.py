@@ -1,10 +1,14 @@
 """Optional local ComfyUI MCP bridge. Run with Python and the official mcp SDK."""
+import io
 import json
 import os
 import re
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, build_opener, ProxyHandler, HTTPRedirectHandler
+from urllib.parse import urlencode
+from collections import OrderedDict
+from mcp.server.fastmcp import Image
 from mcp.server.fastmcp import FastMCP
 
 mcp = FastMCP("OpenChat ComfyUI")
@@ -13,6 +17,12 @@ if not 1 <= PORT <= 65535:
     raise ValueError("Invalid ComfyUI port")
 ROOT = Path(os.environ.get("OPENCHAT_COMFY_WORKFLOWS", "workflows")).expanduser().resolve()
 BASE = f"http://127.0.0.1:{PORT}"
+EXPORT_ROOT = Path(os.environ.get("OPENCHAT_COMFY_EXPORTS", "openchat-media")).expanduser().resolve()
+# Keep only recently submitted job identifiers in this process. Do not fetch media from arbitrary history.
+JOBS: OrderedDict[str, None] = OrderedDict()
+IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp"}
+VIDEO_EXTENSIONS = {".mp4", ".webm", ".gif"}
+MAX_MEDIA_BYTES = 32 * 1024 * 1024
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -84,7 +94,12 @@ def comfy_submit(workflow: str, text_node: str, prompt: str, confirmed: bool = F
         raise ValueError("Select an existing CLIPTextEncode node with a text input")
     node["inputs"]["text"] = prompt
     result = request("/prompt", {"prompt": graph})
-    return {"prompt_id": result.get("prompt_id"), "number": result.get("number"), "node_errors": result.get("node_errors", {})}
+    prompt_id = result.get("prompt_id")
+    if isinstance(prompt_id, str) and re.fullmatch(r"[a-zA-Z0-9_-]{1,80}", prompt_id):
+        JOBS[prompt_id] = None
+        while len(JOBS) > 128:
+            JOBS.popitem(last=False)
+    return {"prompt_id": prompt_id, "number": result.get("number"), "node_errors": result.get("node_errors", {})}
 
 
 @mcp.tool()
@@ -96,6 +111,97 @@ def comfy_result(prompt_id: str) -> dict:
     if not isinstance(record, dict):
         return {"state": "not_in_history"}
     return {"status": record.get("status"), "outputs": record.get("outputs", {})}
+
+
+def media_entry(prompt_id: str, node_id: str, index: int, kind: str) -> dict:
+    if prompt_id not in JOBS:
+        raise ValueError("Only jobs submitted through this running bridge can be previewed or exported")
+    if not isinstance(node_id, str) or len(node_id) > 80 or not 0 <= index < 100:
+        raise ValueError("Invalid output selection")
+    if kind not in {"images", "gifs", "videos"}:
+        raise ValueError("Choose images, gifs or videos")
+    record = request("/history/" + prompt_id).get(prompt_id)
+    if not isinstance(record, dict) or not isinstance(record.get("outputs"), dict):
+        raise ValueError("Job output is not available yet")
+    node = record["outputs"].get(node_id)
+    entries = node.get(kind) if isinstance(node, dict) else None
+    if not isinstance(entries, list) or index >= len(entries) or not isinstance(entries[index], dict):
+        raise ValueError("Output does not exist")
+    entry = entries[index]
+    filename, subfolder = entry.get("filename"), entry.get("subfolder", "")
+    # The history record, not the model, supplies the path. Only normal saved outputs are allowed.
+    if entry.get("type") != "output" or not isinstance(filename, str) or not re.fullmatch(r"[\w .()-]{1,180}", filename):
+        raise ValueError("Output filename or type is not supported")
+    if not isinstance(subfolder, str) or len(subfolder) > 200 or any(
+        not re.fullmatch(r"[\w .()-]{1,80}", segment) or segment in {".", ".."}
+        for segment in subfolder.split("/") if subfolder
+    ):
+        raise ValueError("Output folder is not supported")
+    if Path(filename).suffix.lower() not in IMAGE_EXTENSIONS | VIDEO_EXTENSIONS:
+        raise ValueError("Output is not a supported image or video")
+    return {"filename": filename, "subfolder": subfolder, "type": "output"}
+
+
+def fetch_media(entry: dict) -> bytes:
+    url = BASE + "/view?" + urlencode(entry)
+    req = Request(url, headers={"Accept": "image/*, video/*"})
+    try:
+        with OPENER.open(req, timeout=30) as response:
+            data = response.read(MAX_MEDIA_BYTES + 1)
+    except (HTTPError, URLError, TimeoutError) as exc:
+        raise RuntimeError("Could not retrieve the selected local ComfyUI output") from exc
+    if not data or len(data) > MAX_MEDIA_BYTES:
+        raise ValueError("Media is empty or exceeds 32 MiB")
+    ext = Path(entry["filename"]).suffix.lower()
+    if ext in IMAGE_EXTENSIONS | {".gif"}:
+        from PIL import Image as PILImage
+        with PILImage.open(io.BytesIO(data)) as image:
+            if image.format not in {"PNG", "JPEG", "WEBP", "GIF"} or image.width * image.height > 20_000_000:
+                raise ValueError("Unsupported image format or dimensions")
+            expected = {".png": "PNG", ".jpg": "JPEG", ".jpeg": "JPEG", ".webp": "WEBP", ".gif": "GIF"}
+            if image.format != expected[ext]:
+                raise ValueError("Image extension does not match contents")
+            image.verify()
+    elif ext == ".mp4" and not (len(data) > 12 and data[4:8] == b"ftyp"):
+        raise ValueError("Invalid MP4 container")
+    elif ext == ".webm" and not data.startswith(b"\x1a\x45\xdf\xa3"):
+        raise ValueError("Invalid WebM container")
+    return data
+
+
+@mcp.tool()
+def comfy_preview(prompt_id: str, node_id: str, index: int = 0) -> Image:
+    """Return a real thumbnail of an image produced by this bridge. Only call when the user requests viewing it."""
+    from PIL import Image as PILImage
+    entry = media_entry(prompt_id, node_id, index, "images")
+    if Path(entry["filename"]).suffix.lower() not in IMAGE_EXTENSIONS:
+        raise ValueError("Preview supports PNG, JPEG and WebP images")
+    data = fetch_media(entry)
+    with PILImage.open(io.BytesIO(data)) as image:
+        image.thumbnail((1024, 1024))
+        buffer = io.BytesIO()
+        image.convert("RGB").save(buffer, format="JPEG", quality=85)
+    return Image(data=buffer.getvalue(), format="jpeg")
+
+
+@mcp.tool()
+def comfy_export(prompt_id: str, node_id: str, index: int = 0, kind: str = "images",
+                 confirmed: bool = False) -> dict:
+    """Save a selected generated image/video to the configured local export directory, without overwriting."""
+    if not confirmed:
+        raise ValueError("Ask for approval before saving the generated file")
+    entry = media_entry(prompt_id, node_id, index, kind)
+    data = fetch_media(entry)
+    EXPORT_ROOT.mkdir(parents=True, exist_ok=True)
+    ext = Path(entry["filename"]).suffix.lower()
+    # Construct the name ourselves, not from a model- or server-supplied path.
+    name = f"{prompt_id}-{kind}-{re.sub(r'[^a-zA-Z0-9_-]', '_', node_id)}-{index}{ext}"
+    path = EXPORT_ROOT / name
+    if path.is_symlink() or path.resolve().parent != EXPORT_ROOT:
+        raise ValueError("Export path is not supported")
+    with path.open("xb") as stream:
+        stream.write(data)
+    return {"file": name, "path": str(path), "bytes": len(data), "created": True}
 
 
 if __name__ == "__main__":
