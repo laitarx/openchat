@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test"
 import { MAX_DRAFT, parseWriting, writingFilename } from "./writing-data"
 describe("OpenChat writing draft", () => {
   test("validates Unicode text and supported formats", () => {
-    const item = { title: "رسالة", text: "مرحبًا", format: "markdown" }
+    const item = { title: "رسالة", text: "مرحبًا", format: "markdown" as const }
     expect(parseWriting(JSON.stringify(item))).toEqual(item)
     expect(writingFilename("markdown")).toBe("openchat-draft.md")
     expect(writingFilename("text")).toBe("openchat-draft.txt")

@@ -23,6 +23,16 @@ class PythonTest(unittest.TestCase):
         self.assertNotIn("--mount", args)
         self.assertEqual(args[-6:], [server.IMAGE, "python", "-I", "-B", "-u", "-"])
 
+    def test_cleanup_race_requires_verified_absence(self):
+        import subprocess
+        busy = subprocess.CompletedProcess([], 1, b"", b"removal is already in progress")
+        missing = subprocess.CompletedProcess([], 1, b"", b"Error: No such object: test")
+        with patch.object(server.subprocess, "run", side_effect=[busy, missing]) as call:
+            self.assertTrue(server.cleanup_container("openchat-python-test", {}))
+            self.assertEqual(call.call_count, 2)
+        with patch.object(server.subprocess, "run", return_value=subprocess.CompletedProcess([], 1, b"", b"Cannot connect to Docker daemon")), patch.object(server.time, "sleep"):
+            self.assertFalse(server.cleanup_container("openchat-python-test", {}))
+
     @unittest.skipUnless(os.environ.get("OPENCHAT_TEST_DOCKER") == "1", "requires prepared local Docker")
     def test_real_container_exec_and_isolation(self):
         result = server.run_python("import os, statistics\nprint(statistics.mean([2,4,6]))\nprint(os.getuid())\nprint(os.path.exists('/var/run/docker.sock'))\nprint(os.listdir('/sys/class/net'))", True)

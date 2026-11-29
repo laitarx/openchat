@@ -16,6 +16,7 @@ MAX_CODE = 24000
 MAX_OUTPUT = 32768
 MAX_SECONDS = 20
 LOCK = threading.BoundedSemaphore(1)
+UNCLEAN: str | None = None
 
 
 def docker_command() -> list[str]:
@@ -42,7 +43,27 @@ def run_command(name: str) -> list[str]:
     ]
 
 
+def cleanup_container(name: str, env: dict[str, str]) -> bool:
+    # --rm and an explicit remove may race when the attached client exits.
+    # Retry only this generated container name; a daemon error is not proof of absence.
+    for _ in range(4):
+        try:
+            result = subprocess.run(docker_command() + ["rm", "-f", name], env=env,
+                                    capture_output=True, timeout=2, check=False)
+            if result.returncode == 0 or b"No such container" in result.stderr:
+                return True
+            inspected = subprocess.run(docker_command() + ["container", "inspect", name], env=env,
+                                       capture_output=True, timeout=2, check=False)
+            if inspected.returncode != 0 and (b"No such container" in inspected.stderr or b"No such object" in inspected.stderr):
+                return True
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+        time.sleep(0.15)
+    return False
+
+
 def bounded_execute(code: str, seconds: int) -> dict:
+    global UNCLEAN
     name = "openchat-python-" + uuid4().hex
     env = docker_env()
     buffers = {"stdout": bytearray(), "stderr": bytearray()}
@@ -105,13 +126,9 @@ def bounded_execute(code: str, seconds: int) -> dict:
             except subprocess.TimeoutExpired:
                 cleanup_failed = True
             # The Docker CLI may die before the container. Always remove the exact generated name.
-            try:
-                cleanup = subprocess.run(docker_command() + ["rm", "-f", name], env=env,
-                                         capture_output=True, timeout=5, check=False)
-                if cleanup.returncode and b"No such container" not in cleanup.stderr:
-                    cleanup_failed = True
-            except (OSError, subprocess.TimeoutExpired):
+            if not cleanup_container(name, env):
                 cleanup_failed = True
+                UNCLEAN = name
             for worker in workers:
                 worker.join(timeout=1)
             for stream in (proc.stdout, proc.stderr):
@@ -134,6 +151,7 @@ def bounded_execute(code: str, seconds: int) -> dict:
 @mcp.tool()
 def run_python(code: str, confirmed: bool = False, seconds: int = 10) -> dict:
     """Run user-approved Python in a bounded local Docker container. Show the exact code and ask permission before calling. No host files, network, package installs or credentials. Returns text output only."""
+    global UNCLEAN
     if not confirmed:
         raise ValueError("Explicit approval of the Python code is required")
     if not code.strip() or len(code.encode("utf-8")) > MAX_CODE:
@@ -143,6 +161,10 @@ def run_python(code: str, confirmed: bool = False, seconds: int = 10) -> dict:
     if not LOCK.acquire(blocking=False):
         raise RuntimeError("A Python container is already executing")
     try:
+        if UNCLEAN:
+            if not cleanup_container(UNCLEAN, docker_env()):
+                raise RuntimeError("Previous container cleanup remains unconfirmed. Inspect the local Docker engine before trying again.")
+            UNCLEAN = None
         return bounded_execute(code, seconds)
     finally:
         LOCK.release()
