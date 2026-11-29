@@ -1,5 +1,6 @@
 import { expect } from "bun:test"
 import path from "node:path"
+import { BlobStore } from "@opencode/core/blob-store"
 import { ConfigMCP } from "@opencode/schema/config/mcp"
 import { Permission } from "@opencode/core/permission"
 import { Session } from "@opencode/core/session"
@@ -62,6 +63,17 @@ const sessionID = Session.ID.make("ses_openchat_documents")
       const created = yield* call("create_document", { name: "report.docx", title: "Report", paragraphs: ["Real OpenCode MCP transport"], confirmed: true })
       expect(created.status).toBe("completed")
       expect(yield* Effect.promise(() => Bun.file(path.join(dir.path, "report.docx")).exists())).toBe(true)
+      const exported = yield* call("export_document", { name: "report.docx", confirmed: true })
+      expect(exported.status).toBe("completed")
+      expect(exported.metadata?.openchatDownload).toMatchObject({
+        name: "report.docx", mime: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      })
+      const download = exported.metadata?.openchatDownload
+      const stored = yield* place.blobs.read(BlobStore.ID.make(download.id))
+      const actual = yield* Effect.promise(() => Bun.file(stored.path).arrayBuffer())
+      const original = yield* Effect.promise(() => Bun.file(path.join(dir.path, "report.docx")).arrayBuffer())
+      expect(Buffer.from(actual)).toEqual(Buffer.from(original))
+      expect(exported.content).toEqual([expect.objectContaining({ type: "text", text: expect.stringContaining("Conversation files") })])
       const read = yield* call("read_document", { name: "report.docx" })
       expect(read.status).toBe("completed")
       expect(JSON.stringify(read)).toContain("Real OpenCode MCP transport")

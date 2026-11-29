@@ -1,6 +1,7 @@
 """Local, opt-in OpenChat document tools. No shell execution or arbitrary network access."""
 from __future__ import annotations
 
+import base64
 import csv
 import io
 import json
@@ -12,6 +13,8 @@ import statistics
 import zipfile
 
 from mcp.server.fastmcp import FastMCP
+from mcp.types import EmbeddedResource, BlobResourceContents
+from urllib.parse import quote
 
 mcp = FastMCP("OpenChat Documents")
 ROOT = Path(os.environ.get("OPENCHAT_DOCUMENT_ROOT", "openchat-documents")).expanduser().resolve()
@@ -358,6 +361,32 @@ def ocr_pdf(name: str, first_page: int = 1, pages: int = 1, language: str = "eng
         raise ValueError("Ask the user to approve OCR first")
     from ocr import pdf_text
     return pdf_text(file_path(name, allowed={".pdf"}), first_page, pages, language)
+
+
+DOWNLOAD_MIMES = {
+    ".pdf": "application/pdf",
+    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    ".txt": "text/plain", ".md": "text/markdown", ".csv": "text/csv", ".json": "application/json",
+}
+
+
+@mcp.tool(structured_output=False)
+def export_document(name: str, confirmed: bool = False) -> list[EmbeddedResource]:
+    """After user approval, attach one existing document from the configured directory for download in OpenChat. Does not modify the original."""
+    if not confirmed:
+        raise ValueError("Ask the user to approve attaching this file to the conversation first")
+    path = file_path(name)
+    with path.open("rb") as stream:
+        data = stream.read(MAX_BYTES + 1)
+    if len(data) > MAX_BYTES:
+        raise ValueError("File exceeds 10 MiB")
+    return [EmbeddedResource(type="resource", resource=BlobResourceContents(
+        uri="openchat-download://document/" + quote(path.name, safe=""),
+        mimeType=DOWNLOAD_MIMES[path.suffix.lower()],
+        blob=base64.b64encode(data).decode("ascii"),
+    ))]
 
 
 if __name__ == "__main__":

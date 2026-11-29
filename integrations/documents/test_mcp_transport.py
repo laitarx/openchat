@@ -1,4 +1,5 @@
 """Real MCP handshake and tool calls over subprocess stdio, independent of OpenCode UI."""
+import base64
 import json
 import os
 from pathlib import Path
@@ -26,6 +27,9 @@ class TransportTest(unittest.IsolatedAsyncioTestCase):
                     created = await session.call_tool("create_pdf", {"name": "report.pdf", "title": "Report", "paragraphs": ["MCP transport works"], "confirmed": True})
                     self.assertFalse(created.isError, created.content)
                     self.assertTrue((Path(tmp) / "report.pdf").is_file())
+                    export = await session.call_tool("export_document", {"name": "report.pdf", "confirmed": True})
+                    self.assertFalse(export.isError, export.content)
+                    self.assertEqual(base64.b64decode(export.content[0].resource.blob), (Path(tmp) / "report.pdf").read_bytes())
                     content = await session.call_tool("read_document", {"name": "report.pdf"})
                     self.assertFalse(content.isError, content.content)
                     self.assertIn("MCP transport works", str(content.content))

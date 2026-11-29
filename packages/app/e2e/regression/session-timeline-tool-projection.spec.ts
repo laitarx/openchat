@@ -214,3 +214,35 @@ test("OpenChat: export readable conversation text without tool outputs", async (
   expect(content).not.toContain("private command")
   expect(content).not.toContain("private result")
 })
+
+test("OpenChat: document export uses authenticated blob download", async ({ page }) => {
+  const assistant = assistantMessage([])
+  const id = "blob_0123456789abABCDEFGHIJKLMN"
+  const bytes = Buffer.from("PK\u0003\u0004example-document-bytes")
+  assistant.content.push({
+    type: "tool", id: "prt_document_export", name: "openchat_documents_export_document",
+    state: { status: "completed", input: {}, content: [{ type: "text", text: "Document available" }], metadata: {
+      openchatDownload: { id, name: "report.docx", mime: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", bytes: bytes.length },
+    } }, time: { created: assistant.time.created },
+  })
+  await setupTimeline(page, { locale: "en", sessionMessages: [userMessage(), assistant] })
+  let requests = 0
+  await page.route("**/api/experimental/blob/" + id, async route => {
+    requests++
+    await route.fulfill({ status: 200, contentType: "application/octet-stream", body: bytes, headers: { "access-control-allow-origin": "*" } })
+  })
+  await page.keyboard.press("ControlOrMeta+K")
+  const palette = page.getByRole("dialog")
+  await palette.getByRole("combobox").fill("Conversation files")
+  await palette.getByRole("option", { name: /Conversation files/ }).click()
+  const library = page.getByRole("dialog", { name: "Conversation files" })
+  expect(requests).toBe(0)
+  await library.getByRole("button", { name: "Load file: report.docx" }).click()
+  await expect(library.getByRole("status")).toHaveText("Ready to download")
+  const downloaded = page.waitForEvent("download")
+  await library.getByRole("link", { name: "Download file" }).click()
+  const file = await downloaded
+  expect(file.suggestedFilename()).toBe("report.docx")
+  expect(await readFile((await file.path())!)).toEqual(bytes)
+  expect(requests).toBe(1)
+})

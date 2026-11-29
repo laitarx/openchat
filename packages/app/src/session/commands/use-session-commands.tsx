@@ -813,7 +813,7 @@ export const useSessionCommands = (actions: SessionCommandContext) => {
         const id = actions.session.identity.params.id
         if (!id) return
         const files = collectOutputFiles(id, data.session.message.list(id) ?? [], actions.session.data.info()?.revert?.messageID)
-        void dialog.show(() => <OpenChatOutputLibrary files={files} load={(file, signal) => serverSDK.toolFiles.load(file, signal)} />)
+        void dialog.show(() => <OpenChatOutputLibrary files={files} load={(file, signal) => serverSDK.toolFiles.load(file, signal)} loadBlob={(id, signal) => serverSDK.api.experimental.blob.get({ id }, { signal })} />)
       },
     } satisfies CommandOption] : []),
     sessionCommand({

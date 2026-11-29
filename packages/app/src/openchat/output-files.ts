@@ -11,7 +11,7 @@ const extensions: Readonly<Record<string, string>> = {
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "xlsx",
   "application/vnd.openxmlformats-officedocument.presentationml.presentation": "pptx",
 }
-export type OutputFile = ToolFileInput & { name: string; key: string; preview: "image" | "audio" | "video" | undefined }
+export type OutputFile = ToolFileInput & { name: string; key: string; blobID?: string; bytes?: number; preview: "image" | "audio" | "video" | undefined }
 
 export function collectOutputFiles(sessionID: string, messages: readonly SessionMessageInfo[], revertID?: string): OutputFile[] {
   const cutoff = revertID ? messages.findIndex((message) => message.id === revertID) : messages.length
@@ -22,6 +22,18 @@ export function collectOutputFiles(sessionID: string, messages: readonly Session
     if (message.type !== "assistant") continue
     for (const part of message.content) {
       if (part.type !== "tool" || part.state.status !== "completed") continue
+      const download = part.state.metadata?.openchatDownload
+      if (["openchat_documents_export_document", "documents_export_document"].includes(part.name) &&
+          download && typeof download === "object" && !Array.isArray(download)) {
+        const {id, name, mime, bytes} = download
+        if (typeof id === "string" && /^blob_[0-9a-f]{12}[0-9A-Za-z]{14}$/.test(id) &&
+            typeof name === "string" && /^[\p{L}\p{N}_][\p{L}\p{N}\p{M}_ .()-]{0,119}$/u.test(name) &&
+            typeof mime === "string" && Object.hasOwn(extensions, mime) &&
+            name.toLowerCase().endsWith("." + extensions[mime]) &&
+            typeof bytes === "number" && Number.isInteger(bytes) && bytes >= 0 && bytes <= 10 * 1024 * 1024) {
+          files.push({ sessionID, messageID: message.id, callID: part.id, index: -1, mime, name, preview: undefined, key: message.id + ":" + part.id + ":download", blobID: id, bytes })
+        }
+      }
       for (const [index, item] of (part.state.content ?? []).entries()) {
         if (files.length >= 100) break
         if (item.type !== "file") continue

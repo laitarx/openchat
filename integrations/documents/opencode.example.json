@@ -11,6 +11,7 @@
         "environment": {
           "OPENCHAT_DOCUMENT_ROOT": "C:/OpenChat/documents"
         },
+        "codemode": false,
         "disabled": true
       }
     }

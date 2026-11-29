@@ -3,6 +3,7 @@ import { Document, Event, Info } from "@opencode/schema/config"
 import { ConfigMCP } from "@opencode/schema/config/mcp"
 import type { ConfigPolicy } from "@opencode/schema/config/policy"
 import { Bus } from "@opencode/core/bus"
+import { BlobStore } from "@opencode/core/blob-store"
 import { Command } from "@opencode/core/command"
 import { Config } from "@opencode/core/config"
 import { ConfigMcpPlugin } from "@opencode/core/config/plugin/mcp"
@@ -240,6 +241,7 @@ export const world = Effect.gen(function* () {
       commands: Context.get(context, Command.Service),
       tools: Context.get(context, Tool.Service),
       mcpTool: Context.get(context, McpTool.Service),
+      blobs: Context.get(context, BlobStore.Service),
       events,
       /** The events of one kind this Location saw, decoded, with where they fall among all its events. */
       published: <A>(definition: {

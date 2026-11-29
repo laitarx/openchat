@@ -4,11 +4,11 @@ import { useLanguage } from "@/runtime/i18n/language"
 import type { OutputFile } from "./output-files"
 
 const labels = {
-  en: { title: "Conversation files", help: "Up to 100 supported files from currently loaded, visible tool results. Select a file to load its saved bytes. External links and executable previews are not opened.", empty: "No supported files in loaded messages.", search: "Search files", load: "Load file", download: "Download file", loading: "Loading…", error: "Saved file unavailable or unsupported", ready: "Ready to download" },
-  ar: { title: "ملفات المحادثة", help: "حتى 100 ملف مدعوم من نتائج الأدوات الظاهرة والمحمّلة حاليًا. اختر ملفًا لتحميل بياناته المحفوظة. لا تُفتح الروابط الخارجية أو المعاينات التنفيذية.", empty: "لا توجد ملفات مدعومة في الرسائل المحمّلة.", search: "البحث في الملفات", load: "تحميل الملف", download: "تنزيل الملف", loading: "جارٍ التحميل…", error: "الملف المحفوظ غير متاح أو غير مدعوم", ready: "جاهز للتنزيل" },
+  en: { title: "Conversation files", help: "Up to 100 supported files from currently loaded, visible tool results. Select a file to load its saved bytes. External links and executable previews are not opened.", empty: "No supported files in loaded messages.", search: "Search files", load: "Load file", download: "Download file", loading: "Loading…", error: "Saved file unavailable, expired or unsupported", ready: "Ready to download" },
+  ar: { title: "ملفات المحادثة", help: "حتى 100 ملف مدعوم من نتائج الأدوات الظاهرة والمحمّلة حاليًا. اختر ملفًا لتحميل بياناته المحفوظة. لا تُفتح الروابط الخارجية أو المعاينات التنفيذية.", empty: "لا توجد ملفات مدعومة في الرسائل المحمّلة.", search: "البحث في الملفات", load: "تحميل الملف", download: "تنزيل الملف", loading: "جارٍ التحميل…", error: "الملف غير متاح أو انتهت صلاحيته أو غير مدعوم", ready: "جاهز للتنزيل" },
 }
 
-export function OpenChatOutputLibrary(props: { files: OutputFile[]; load: (file: OutputFile, signal: AbortSignal) => Promise<string | undefined> }) {
+export function OpenChatOutputLibrary(props: { files: OutputFile[]; load: (file: OutputFile, signal: AbortSignal) => Promise<string | undefined>; loadBlob: (id: string, signal: AbortSignal) => Promise<Uint8Array> }) {
   const language = useLanguage()
   const copy = () => labels[language.locale() === "ar" ? "ar" : "en"]
   const [query, setQuery] = createSignal("")
@@ -16,16 +16,26 @@ export function OpenChatOutputLibrary(props: { files: OutputFile[]; load: (file:
   const [url, setUrl] = createSignal<string>()
   const [status, setStatus] = createSignal<"idle" | "loading" | "ready" | "error">("idle")
   let controller: AbortController | undefined
-  onCleanup(() => controller?.abort())
+  let owned: string | undefined
+  function release() { if (owned) URL.revokeObjectURL(owned); owned = undefined }
+  onCleanup(() => { controller?.abort(); release() })
   async function open(file: OutputFile) {
     controller?.abort()
+    release()
     const next = new AbortController()
     controller = next
     setSelected(file)
     setUrl(undefined)
     setStatus("loading")
     try {
-      const loaded = await props.load(file, next.signal)
+      let loaded: string | undefined
+      if (file.blobID) {
+        const bytes = await props.loadBlob(file.blobID, next.signal)
+        if (next.signal.aborted) return
+        if (bytes.byteLength !== file.bytes || bytes.byteLength > 10 * 1024 * 1024) throw new Error("Unexpected download size")
+        owned = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: "application/octet-stream" }))
+        loaded = owned
+      } else loaded = await props.load(file, next.signal)
       if (next.signal.aborted) return
       if (!loaded?.startsWith("blob:")) { setStatus("error"); return }
       setUrl(loaded)
