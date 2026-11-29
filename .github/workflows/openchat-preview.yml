@@ -87,7 +87,7 @@ jobs:
           persist-credentials: false
       - name: Check integration setup script
         working-directory: script
-        run: python3 -m unittest -v test_setup_openchat_integrations
+        run: python3 -m unittest -v test_setup_openchat_integrations test_discover_local_models
       - name: Test document tools
         working-directory: integrations/documents
         run: |

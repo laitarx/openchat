@@ -3,7 +3,7 @@
 OpenChat is an independent, conversation-first fork of OpenCode, not an OpenAI product.
 Keep the upstream MIT license, attribution and provider authentication intact.
 
-## Current preview (0.7 development)
+## Current preview (0.8 development)
 
 The fork now enables its conversation-first interface by default. Use `VITE_OPENCHAT_CHAT_HOME=0` to build the original interface for comparison. The Arabic/English new-chat landing has a responsive rounded composer, draft-only suggestions, shortcuts to the real free-model picker, provider connection, full model catalog and usage dialog. New settings default to a vertical sidebar with New conversation, Sessions, Search, Automations and Settings actions. Existing saved layout choices are preserved.
 
@@ -60,6 +60,8 @@ No provider, permission, authentication, billing, or session runtime code is mod
 ## Additional features (0.8 development)
 
 - Optional [local speech transcription](integrations/speech/README.md) uses Faster-Whisper instead of a new speech engine. User-approved bounded WAV inputs, local model only, Arabic and multilingual support, timestamped transcript output. No live mic/duplex voice; real inference not yet verified.
+
+- Local provider discovery: `python script/discover-local-models.py ollama` or `python script/discover-local-models.py lmstudio` queries the actual local model catalogs, using their documented endpoints. Select a known local chat model using `--model EXACT_ID --output local-provider.json` to prepare a separate config snippet using the existing OpenCode native compatible provider. No configuration is overwritten, no model is downloaded, no inference request is sent. Model capabilities are conservative text-only without tools until explicitly configured. Ollama's known remote entries are excluded but catalog metadata does not prove offline execution. LM Studio may list non-chat models: choose only a chat model. Authenticated catalogs support discovery only through an environment token; never save tokens in the snippet. See https://docs.ollama.com/api/tags and https://lmstudio.ai/docs/developer/openai-compat/models . Live provider testing remains outstanding.
 
 ## Run locally (Windows PowerShell)
 
