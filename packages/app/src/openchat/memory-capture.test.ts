@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { appendCandidate, memoryCandidate } from "./memory-capture"
+import { appendCandidate, memoryCandidate, memoryEntries, removeMemoryEntry, reconcileNoteDraft } from "./memory-capture"
 describe("OpenChat explicit memory capture", () => {
   test("only recognizes explicit English and Arabic requests", () => {
     expect(memoryCandidate("Remember that I prefer short replies.")).toBe("I prefer short replies.")
@@ -13,5 +13,20 @@ describe("OpenChat explicit memory capture", () => {
     expect(appendCandidate("First", "Second")).toBe("First\n\nSecond")
     expect(appendCandidate("First\n\nSecond", "Second")).toBeUndefined()
     expect(appendCandidate("x".repeat(4000), "More")).toBeUndefined()
+  })
+})
+
+describe("OpenChat memory management", () => {
+  test("individual removal matches whole paragraphs, including repeated entries", () => {
+    const note = "Keep Python\n\nPython\n\nأحب العربية\n\nPython"
+    expect(memoryEntries(note)).toEqual(["Keep Python", "Python", "أحب العربية"])
+    expect(removeMemoryEntry(note, "Python")).toBe("Keep Python\n\nأحب العربية")
+  })
+  test("clean editors refresh while dirty editors retain their edits on remote changes", () => {
+    const clean = { text: "Old", base: "Old" }
+    const dirty = { text: "Unsaved", base: "Old" }
+    expect(reconcileNoteDraft(clean, "New")).toEqual({ text: "New", base: "New" })
+    expect(reconcileNoteDraft(dirty, "New")).toBe(dirty)
+    expect(reconcileNoteDraft(dirty, "Unsaved")).toEqual({ text: "Unsaved", base: "Unsaved" })
   })
 })
