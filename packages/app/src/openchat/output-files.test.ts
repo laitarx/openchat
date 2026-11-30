@@ -35,3 +35,18 @@ test("attachment download uses the exact stored message and rejects a different 
   expect(new TextDecoder().decode(await loadOutputAttachment(api, file, new AbortController().signal))).toBe("hello")
   await expect(loadOutputAttachment(api, {...file, name: "different.txt"}, new AbortController().signal)).rejects.toThrow()
 })
+
+test("speech download metadata previews only WAV from the explicit speech tool", () => {
+  const message = (name: string, mime: string, filename: string) => ({
+    id: "msg_audio", type: "assistant", content: [{
+      type: "tool", id: "call_audio", name, state: { status: "completed", metadata: {
+        openchatDownload: { id: "blob_0123456789abABCDEFGHIJKLMN", name: filename, mime, bytes: 512 },
+      } },
+    }],
+  }) as unknown as SessionMessageInfo
+  const files = collectOutputFiles("ses_1", [message("openchat_speech_speak_local", "audio/wav", "openchat-speech.wav")])
+  expect(files).toHaveLength(1)
+  expect(files[0]).toMatchObject({ name: "openchat-speech.wav", mime: "audio/wav", preview: "audio", bytes: 512 })
+  expect(collectOutputFiles("ses_1", [message("openchat_speech_speak_local", "image/png", "bad.png")])).toEqual([])
+  expect(collectOutputFiles("ses_1", [message("untrusted_speak_local", "audio/wav", "openchat-speech.wav")])).toEqual([])
+})
