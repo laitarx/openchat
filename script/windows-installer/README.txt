@@ -16,6 +16,15 @@ Browser-local preferences also depend on your browser profile and address.
 The installer leaves OpenChatData in place on uninstall. To upgrade manually, get a
 new installer and its SHA256 from the OpenChat fork's GitHub Actions, verify the
 file hash, close OpenChat, and run the installer. No automatic updater is configured.
+The packaged OpenChatUpdate.ps1 can check the public fork stable release feed:
+  powershell -File OpenChatUpdate.ps1 -CurrentVersion 0.10.0
+For a future signed release, -StageDirectory and -TrustedPublisherSha256 stage an
+installer only after checking size, SHA256, Windows Authenticode trust and the
+independently supplied publisher certificate SHA256 pin. This script does not
+execute the installer. Obtain the pin through a trusted publisher channel; never
+use a pin supplied by the downloaded release itself. Reverify the file before
+installing it. Preview artifacts are not stable releases and cannot be staged by
+this signed-update route. No publisher certificate is currently configured.
 The engine also includes the upstream CLI. Do not use its upstream upgrade commands.
 This development preview is unsigned and has no publication or release approval.
 Optional integrations still require their own runtimes and permissions.
