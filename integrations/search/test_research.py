@@ -1,6 +1,12 @@
 import asyncio
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import os
+from pathlib import Path
+import sys
 import threading
 import unittest
+from urllib.parse import parse_qs, urlsplit
 from unittest.mock import patch
 import server
 
@@ -145,6 +151,99 @@ class ResearchTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(search.call_count, 1)
             read.assert_not_called()
             self.assertEqual(len(progress.events), 1)
+
+
+    async def test_mcp_transport_cancellation_stops_followup_query(self):
+        first_started = threading.Event()
+        first_finished = threading.Event()
+        release = threading.Event()
+        unexpected = threading.Event()
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                query = parse_qs(urlsplit(self.path).query).get("q", [""])[0]
+                if query == "first":
+                    first_started.set()
+                    release.wait(10)
+                elif query == "second":
+                    unexpected.set()
+                body = b'{"results":[]}'
+                try:
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                finally:
+                    if query == "first":
+                        first_finished.set()
+
+            def log_message(self, *args):
+                pass
+
+        http = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(target=http.serve_forever, daemon=True)
+        thread.start()
+        process = None
+        try:
+            process = await asyncio.create_subprocess_exec(
+                sys.executable, str(Path(__file__).with_name("server.py")),
+                env={**os.environ, "OPENCHAT_SEARCH_PORT": str(http.server_port)},
+                stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.DEVNULL,
+            )
+
+            async def send(message):
+                process.stdin.write((json.dumps({"jsonrpc": "2.0", **message}) + "\n").encode())
+                await process.stdin.drain()
+
+            async def response(request_id):
+                while True:
+                    line = await asyncio.wait_for(process.stdout.readline(), 8)
+                    self.assertTrue(line, "MCP server exited without a response")
+                    message = json.loads(line)
+                    if message.get("id") == request_id:
+                        self.assertNotIn("error", message)
+                        return message["result"]
+
+            await send({"id": 1, "method": "initialize", "params": {
+                "protocolVersion": "2025-03-26", "capabilities": {},
+                "clientInfo": {"name": "openchat-cancellation-test", "version": "1"},
+            }})
+            await response(1)
+            await send({"method": "notifications/initialized"})
+            await send({"id": 2, "method": "tools/call", "params": {
+                "name": "research_collect", "arguments": {
+                    "queries": ["first", "second"], "max_sources": 1, "confirmed": True,
+                },
+            }})
+            self.assertTrue(await asyncio.to_thread(first_started.wait, 5))
+            await send({"method": "notifications/cancelled", "params": {
+                "requestId": 2, "reason": "User cancelled the research",
+            }})
+            # A separate request must still be served while the old HTTP worker is blocked.
+            await send({"id": 3, "method": "tools/list", "params": {}})
+            self.assertTrue((await response(3))["tools"])
+            release.set()
+            self.assertTrue(await asyncio.to_thread(first_finished.wait, 5))
+            await send({"id": 4, "method": "tools/call", "params": {
+                "name": "search_web", "arguments": {"query": "sentinel"},
+            }})
+            self.assertFalse((await response(4)).get("isError", False))
+            self.assertFalse(await asyncio.to_thread(unexpected.wait, 0.5),
+                             "Cancelled research started another search")
+        finally:
+            release.set()
+            if process is not None and process.returncode is None:
+                process.terminate()
+                try:
+                    await asyncio.wait_for(process.wait(), 5)
+                except asyncio.TimeoutError:
+                    process.kill()
+                    await process.wait()
+            await asyncio.to_thread(http.shutdown)
+            http.server_close()
+            thread.join(timeout=2)
 
 
 if __name__ == "__main__":
