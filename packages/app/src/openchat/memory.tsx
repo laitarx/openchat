@@ -1,4 +1,4 @@
-import { createMemo, For, Show } from "solid-js"
+import { createEffect, createMemo, For, Show } from "solid-js"
 import { relevantMemory } from "./memory-relevance"
 import { createStore } from "solid-js/store"
 import { Schema } from "effect"
@@ -14,7 +14,7 @@ import type { ComposerModel } from "@/composer/model"
 import { insertNote, MAX_NOTE_LENGTH } from "./context"
 import { OpenChatProfiles } from "./profiles"
 import { encodeNoteBackup, parseNoteBackup } from "./note-backup"
-import { appendCandidate } from "./memory-capture"
+import { appendCandidate, memoryEntries, removeMemoryEntry, reconcileNoteDraft } from "./memory-capture"
 
 const Note = Persistence.struct({ text: Schema.String, suggest: Schema.Boolean })
 const initial = { text: "", suggest: false }
@@ -46,6 +46,11 @@ const labels = {
     candidate: "Memory request from your last visible message",
     candidateHelp: "Review this explicit remember request. It is not saved until you edit and save the note; avoid storing secrets.",
     addCandidate: "Add to note for review",
+    entries: "Review individual saved paragraphs",
+    removeEntry: "Remove from draft",
+    conflict: "The saved note changed in another open view. Copy your unsaved edits if needed, then reload the saved note before saving again.",
+    reload: "Reload saved note",
+    copyDraft: "Copy unsaved note",
   },
   ar: {
     title: "الذاكرة وتعليمات المشروع",
@@ -74,6 +79,11 @@ const labels = {
     candidate: "طلب تذكّر من رسالتك الأخيرة الظاهرة",
     candidateHelp: "راجع طلب التذكر الصريح. لن يُحفظ حتى تعدّل الملاحظة وتحفظها. لا تحفظ معلومات سرية.",
     addCandidate: "إضافة للملاحظة للمراجعة",
+    entries: "مراجعة فقرات الذاكرة",
+    removeEntry: "إزالة من المسودة",
+    conflict: "تغيّرت الملاحظة المحفوظة في نافذة أخرى. انسخ تعديلاتك إن احتجت إليها ثم أعد تحميل الملاحظة قبل الحفظ.",
+    reload: "إعادة تحميل الملاحظة المحفوظة",
+    copyDraft: "نسخ الملاحظة غير المحفوظة",
   },
 }
 const buttonClass = "min-h-9 rounded-lg border border-v2-border-border-muted px-3 py-2 text-[13px] leading-4 hover:bg-v2-overlay-simple-overlay-hover disabled:opacity-50 focus-visible:-outline-offset-2"
@@ -121,7 +131,7 @@ export function OpenChatMemory(props: MemoryActions & { directory: () => string;
 }
 
 function StoredNote(props: MemoryActions & { target: ReturnType<typeof Persist.global>; label: string; directory?: string; candidate?: string }) {
-  const [note, setNote, , ready] = persisted(props.target, Note, initial)
+  const [note, setNote, , ready] = persisted({ ...props.target, sync: true }, Note, initial)
   const language = useLanguage()
   const copy = () => labels[language.locale() === "ar" ? "ar" : "en"]
 
@@ -136,7 +146,12 @@ function NoteEditor(props: MemoryActions & { label: string; directory?: string; 
   const language = useLanguage()
   const platform = usePlatform()
   const copy = () => labels[language.locale() === "ar" ? "ar" : "en"]
-  const [draft, setDraft] = createStore({ text: props.value(), backup: "" })
+  const [draft, setDraft] = createStore({ text: props.value(), base: props.value(), backup: "" })
+  const conflict = () => props.value() !== draft.base && draft.text !== props.value()
+  createEffect(() => {
+    const next = reconcileNoteDraft({ text: draft.text, base: draft.base }, props.value())
+    if (next.text !== draft.text || next.base !== draft.base) setDraft(next)
+  })
   const kind = () => props.directory ? "project" as const : "personal" as const
   const restored = createMemo(() => parseNoteBackup(draft.backup, kind()))
   const canInsert = () =>
@@ -192,12 +207,38 @@ function NoteEditor(props: MemoryActions & { label: string; directory?: string; 
         />
       </label>
       <div class="flex flex-wrap gap-2">
-        <button type="button" class={buttonClass} disabled={draft.text === props.value()} onClick={() => props.save(draft.text)}>{copy().save}</button>
-        <button type="button" class={buttonClass} disabled={!props.value()} onClick={() => { props.save(""); setDraft("text", "") }}>{copy().clear}</button>
+        <button type="button" class={buttonClass} disabled={conflict() || draft.text === props.value()} onClick={() => {
+          if (conflict()) return
+          props.save(draft.text)
+          setDraft("base", draft.text)
+        }}>{copy().save}</button>
+        <button type="button" class={buttonClass} disabled={conflict() || !props.value()} onClick={() => { if (!conflict()) { props.save(""); setDraft({ text: "", base: "" }) } }}>{copy().clear}</button>
         <button type="button" class={buttonClass} disabled={!canInsert()} onClick={() => insert()}>{copy().insert}</button>
         <button type="button" class={buttonClass} disabled={!props.value()} onClick={() => copyNote()}>{copy().copy}</button>
       </div>
       <p class="text-xs text-v2-text-text-muted">{draft.text !== props.value() ? copy().changed : copy().saved} · {draft.text.length}/{MAX_NOTE_LENGTH}</p>
+      <Show when={conflict()}>
+        <div role="alert" class="flex flex-col gap-2 rounded-lg border border-v2-border-border-muted p-2 text-xs">
+          <p>{copy().conflict}</p>
+          <div class="flex flex-wrap gap-2">
+            <button type="button" class={buttonClass} onClick={() => copyNote(draft.text)}>{copy().copyDraft}</button>
+            <button type="button" class={buttonClass} onClick={() => setDraft({ text: props.value(), base: props.value() })}>{copy().reload}</button>
+          </div>
+        </div>
+      </Show>
+      <Show when={memoryEntries(draft.text).length > 0}>
+        <details class="rounded-lg border border-v2-border-border-muted p-2">
+          <summary class="cursor-pointer text-xs font-medium">{copy().entries}</summary>
+          <div class="mt-2 flex flex-col gap-2">
+            <For each={memoryEntries(draft.text)}>{(entry) => (
+              <div class="flex flex-col gap-1">
+                <p dir="auto" class="whitespace-pre-wrap break-words text-xs">{entry}</p>
+                <button type="button" class={buttonClass} onClick={() => setDraft("text", removeMemoryEntry(draft.text, entry))}>{copy().removeEntry}</button>
+              </div>
+            )}</For>
+          </div>
+        </details>
+      </Show>
       <label class="flex items-center gap-2 text-xs">
         <input type="checkbox" checked={props.suggest()} onChange={(event) => props.setSuggest(event.currentTarget.checked)} />
         {copy().suggest}
