@@ -17,7 +17,7 @@ function ConvertTo-OpenChatVersion([string]$Value) {
     if ($Value -notmatch '^v?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$') {
         throw "Expected a stable three-part OpenChat version."
     }
-    return [version]$Value.TrimStart('v')
+    return [version]($Value.TrimStart('v'))
 }
 
 function Get-OpenChatUpdateCandidate($Release, [string]$InstalledVersion) {
