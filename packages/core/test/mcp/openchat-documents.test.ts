@@ -103,3 +103,43 @@ test("OpenChat media download accepts only scoped tools and matched resource MIM
   expect(openchatDownload("comfyui", "comfy_download", [{ ...part, data: "bad!" }])).toBeUndefined()
   expect(openchatDownload("comfyui", "comfy_download", [part, part])).toBeUndefined()
 })
+
+;(python && process.env.OPENCHAT_TEST_ESPEAK === "1" ? it.live : it.live.skip)(
+  "OpenChat speech: synthesize real WAV via MCP, store download-only bytes and enforce permission",
+  () => Effect.gen(function* () {
+    const dir = yield* tmpdirScoped("openchat-mcp-speech-")
+    let allow = false
+    const permissions = permissionLayer({
+      assert: (input) => allow ? Effect.void : Effect.fail(new Permission.BlockedError({
+        rules: [], permission: input.action, resources: [...input.resources], reason: "Speech tool not approved",
+      })),
+    })
+    const server = new ConfigMCP.Local({
+      type: "local", protocol: "legacy",
+      command: [python!, path.resolve(import.meta.dir, "../../../../integrations/speech/server.py")],
+      environment: { OPENCHAT_AUDIO_ROOT: dir.path }, codemode: false,
+    })
+    const place = yield* (yield* world).open({ directory: dir.path, servers: { openchat_speech: server }, permission: permissions })
+    expect((yield* place.settled("openchat_speech")).status).toBe("connected")
+    yield* place.mcpTool.flush
+    const speak = (confirmed: boolean) => executeTool(place.tools, {
+      sessionID, ...toolIdentity,
+      call: { type: "tool-call", id: "call_speak", name: "openchat_speech_speak_local",
+        input: { text: "مرحبا من أوبن شات", language: "ar", confirmed } },
+    })
+    yield* waitForTool(place.tools, "openchat_speech_speak_local")
+    expect((yield* speak(true)).status).toBe("error")
+    allow = true
+    expect((yield* speak(false)).status).toBe("error")
+    const result = yield* speak(true)
+    expect(result.status).toBe("completed")
+    expect(result.metadata?.openchatDownload).toMatchObject({ name: "openchat-speech.wav", mime: "audio/wav" })
+    const stored = yield* place.blobs.read(BlobStore.ID.make(result.metadata?.openchatDownload.id))
+    const data = Buffer.from(yield* Effect.promise(() => Bun.file(stored.path).arrayBuffer()))
+    expect(data.toString("ascii", 0, 4)).toBe("RIFF")
+    expect(data.toString("ascii", 8, 12)).toBe("WAVE")
+    expect(data.length).toBeGreaterThan(44)
+    expect(result.content).toEqual([expect.objectContaining({ type: "text", text: expect.stringContaining("Conversation files") })])
+  }),
+  30_000,
+)
