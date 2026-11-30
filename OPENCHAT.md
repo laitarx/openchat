@@ -150,3 +150,12 @@ Use small PRs targeting dev; preserve an upstream baseline and periodically merg
 - Arabic explicit memory requests also recognize common first-person forms of “remember that I…”. Review and explicit save remain required; no automatic storage or transmission.
 
 - ComfyUI conversation-media downloads: after separate approval, attach generated PNG/JPEG/WebP/GIF/MP4/WebM files up to 10 MiB to the authenticated OpenChat blob store, preview and download through Conversation files. The provider receives a text receipt rather than the export bytes. Copies expire after seven days; the original ComfyUI output is not modified. Larger media can still use the local export tool. Live GPU validation remains required.
+
+
+## 0.10 integration follow-up (2026-11-30)
+
+- Integrated the Windows installer and live-integration branches into openchat-foundation. A per-user unsigned preview installer and same-engine upgrade/restore/uninstall test passed on Windows CI. This is not a signed release or an automatic update mechanism.
+- Fixed nested Windows asset paths, legacy arXiv HTTPS identifiers and Faster-Whisper/PyAV compatibility. Live browser, local speech inference and SearXNG checks passed on the contributing branch. The live workflows now also run for relevant foundation pushes.
+- Added optional strict hostname diversity to research collection, with budget-preserving fallback and cancellation regression tests (including the MCP stdio boundary). A blocking HTTP worker can still finish after cancellation; no subsequent stage should start. These new tests need fresh CI evidence.
+- Memory review supports removing individual blank-line-separated entries in an unsaved draft. Saved notes use the existing same-origin BroadcastChannel synchronization, and an observed concurrent saved-note change blocks stale saves until the editor reloads. This is not a transactional cross-device synchronization system. Explicit save/insertion and project/server scopes are preserved; previously sent note text is not deleted from conversations. New tests need fresh CI evidence.
+- See OPENCHAT-PARITY.md for the conservative verified score and open acceptance gates.
