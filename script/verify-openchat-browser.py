@@ -90,7 +90,9 @@ def main():
                 test_environment = {
                     **os.environ,
                     "PLAYWRIGHT_BASE_URL": origin,
-                    "OPENCHAT_TEST_BROWSER_PROJECT": project.as_posix(),
+                    "PLAYWRIGHT_BUILD": "1",
+                    # Location-scoped catalog entries are keyed by the engine's native directory spelling.
+                    "OPENCHAT_TEST_BROWSER_PROJECT": str(project),
                     "OPENCHAT_TEST_BROWSER_AUTH": base64.b64encode(f"opencode:{password}".encode()).decode(),
                 }
                 subprocess.run([bun, "run", "test:e2e", "--project", "chromium", "--grep", "OpenChat live browser",
