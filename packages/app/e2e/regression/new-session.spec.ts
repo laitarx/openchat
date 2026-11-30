@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test"
-import type { OpenCodeEvent, SessionMessageInfo, WorktreeDirectory } from "@opencode/client/promise"
+import type { OpenCodeEvent, SessionMessageInfo, SessionMessagesResponse, WorktreeDirectory } from "@opencode/client/promise"
 import { timelinePresets } from "@opencode/session-ui/timeline/detail"
 import { draftHref, expectPath, holdRoute, NO_PROVIDER, project, provider, seed, sessionHref, T0 } from "../utils/app"
 import { mockOpenCodeServer } from "../utils/mock-server"
@@ -1880,4 +1880,74 @@ test.describe("OpenChat live browser", () => {
       expect(await page.locator("html").evaluate((element) => element.scrollWidth)).toBeLessThanOrEqual(scenario.width)
     })
   }
+})
+
+test("OpenChat live browser: contextual memory across two views reaches a local model after approval", async ({ page, context, request }) => {
+  const localModel = process.env.OPENCHAT_TEST_MODEL_ORIGIN
+  test.skip(!liveProject || !liveAuth || !localModel, "requires the real OpenChat server and loopback model")
+  if (!liveProject || !liveAuth || !localModel) return
+
+  const other = await context.newPage()
+  const drafts = ["draft_memory_primary", "draft_memory_secondary"]
+  for (const [index, view] of [page, other].entries()) {
+    await seed(view, { locale: "en", tabs: drafts.map((draft) => ({ draft, directory: liveProject })) })
+    await view.goto(draftHref(drafts[index]) + "&auth_token=" + encodeURIComponent(liveAuth))
+    await view.getByText("Memory & project instructions", { exact: true }).click()
+  }
+
+  const personal = page.getByRole("group", { name: "Personal memory", exact: true })
+  const remotePersonal = other.getByRole("group", { name: "Personal memory", exact: true })
+  const firstNote = personal.getByRole("textbox", { name: "Personal memory", exact: true })
+  const otherNote = remotePersonal.getByRole("textbox", { name: "Personal memory", exact: true })
+  const save = personal.getByRole("button", { name: "Save locally", exact: true })
+  await firstNote.fill("The favorite color for project Cedar is red.")
+  await save.click()
+  await expect(otherNote).toHaveValue("The favorite color for project Cedar is red.")
+  await firstNote.fill("Unsaved changes in the first view.")
+  const approved = "The favorite color for project Cedar is blue."
+  const unrelated = "The appointment is on Thursday."
+  await otherNote.fill(approved + "\n\n" + unrelated)
+  await remotePersonal.getByRole("button", { name: "Save locally", exact: true }).click()
+  await expect(personal.getByText(/saved note changed in another open view/)).toBeVisible()
+  await expect(save).toBeDisabled()
+  await personal.getByRole("button", { name: "Reload saved note", exact: true }).click()
+  await expect(firstNote).toHaveValue(approved + "\n\n" + unrelated)
+  await personal.getByRole("checkbox", { name: "Suggest relevant saved paragraphs locally" }).check()
+
+  const editor = page.locator('[data-component="composer-editor"]')
+  const question = "What is the favorite color for project Cedar? Answer in one word."
+  await editor.fill(question)
+  const recall = page.getByRole("region", { name: "Use these saved memories on the next send", exact: true })
+  const include = recall.getByRole("checkbox")
+  await expect(recall).toContainText(approved)
+  await expect(recall).not.toContainText(unrelated)
+  await expect(include).not.toBeChecked()
+  await include.check()
+  await expect(page.locator('[data-action="composer-model"]')).toContainText("SmolLM2 field fixture")
+  const sent = page.waitForRequest(req => req.method() === "POST" && /\/api\/session\/[^/]+\/prompt$/.test(new URL(req.url()).pathname))
+  await submit(page).click()
+  const outgoing = await sent
+  expect(outgoing.postDataJSON().text).toContain(approved)
+  expect(outgoing.postDataJSON().text).not.toContain(unrelated)
+  const messages = new URL(outgoing.url())
+  messages.pathname = messages.pathname.replace(/\/prompt$/, "/message")
+  messages.searchParams.set("limit", "20")
+  await expect.poll(async () => {
+    const response = await request.get(messages.href, { headers: { Authorization: "Basic " + liveAuth } })
+    expect(response.ok()).toBe(true)
+    const history: SessionMessagesResponse = await response.json()
+    const reply = history.data.find(item => item.type === "assistant" && item.time.completed &&
+      item.model.providerID === "openchat-field" && item.model.id === "smollm2")
+    return reply?.content.flatMap(part => part.type === "text" ? [part.text] : []).join("")
+  }, { timeout: 20_000 }).toMatch(/\bblue\b/i)
+
+  await remotePersonal.getByRole("button", { name: "Clear saved note", exact: true }).click()
+  await expect(otherNote).toHaveValue("")
+  const third = await context.newPage()
+  await seed(third, { locale: "en", tabs: [{ draft: "draft_memory_after_delete", directory: liveProject }] })
+  await third.goto(draftHref("draft_memory_after_delete") + "&auth_token=" + encodeURIComponent(liveAuth))
+  await third.getByText("Memory & project instructions", { exact: true }).click()
+  await expect(third.getByRole("textbox", { name: "Personal memory", exact: true })).toHaveValue("")
+  await third.locator('[data-component="composer-editor"]').fill(question)
+  await expect(third.getByRole("region", { name: "Use these saved memories on the next send", exact: true })).toHaveCount(0)
 })

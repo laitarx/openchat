@@ -1,6 +1,7 @@
 """Run the scoped browser tests against a real source server and isolated data."""
 import base64
 import importlib.util
+import json
 import os
 from pathlib import Path
 import re
@@ -10,6 +11,7 @@ import subprocess
 import tempfile
 import time
 from urllib.error import URLError
+from urllib.parse import urlsplit
 from urllib.request import ProxyHandler, build_opener
 
 spec = importlib.util.spec_from_file_location("launcher", Path(__file__).with_name("start-openchat.py"))
@@ -28,6 +30,28 @@ def main():
         project.mkdir()
         env = launcher.isolated_environment(data, dict(os.environ))
         launcher.prepare(data, env)
+        model_origin = os.environ.get("OPENCHAT_TEST_MODEL_ORIGIN")
+        if model_origin:
+            model_url = urlsplit(model_origin)
+            if model_url.scheme != "http" or model_url.hostname != "127.0.0.1" or not model_url.port:
+                raise ValueError("The optional test model must listen on HTTP loopback.")
+            (data / "config" / "opencode.json").write_text(json.dumps({
+                "model": "openchat-field/smollm2",
+                "providers": {
+                    "openchat-field": {
+                        "name": "Field llama.cpp",
+                        "package": "@opencode/ai/providers/openai-compatible",
+                        "settings": {"baseURL": model_origin + "/v1", "apiKey": "openchat-loopback-fixture"},
+                        "models": {"smollm2": {"name": "SmolLM2 field fixture", "type": "chat",
+                                                "limit": {"context": 8192, "output": 64}}},
+                    },
+                },
+                "agents": {"build": {
+                    "system": "Answer the prompt using the supplied memory. Reply with one word when requested.",
+                    "model": "openchat-field/smollm2",
+                    "permissions": [{"action": "*", "resource": "*", "effect": "deny"}],
+                }},
+            }), encoding="utf-8")
         password = "openchat-preview-browser-fixture"
         env.update({"OPENCODE_PASSWORD": password, "OPENCODE_DISABLE_MODELS_FETCH": "true",
                     "OPENCODE_DISABLE_FILEWATCHER": "true", "OPENCODE_CONFIG_PROJECT_DISABLE": "true"})
