@@ -1795,3 +1795,47 @@ test("OpenChat: tools dashboard reflects configured workspace MCPs and opens the
   await panel.getByRole("button", { name: "Manage MCP tools" }).click()
   await expect(page.getByRole("dialog", { name: "MCPs", exact: true })).toBeVisible()
 })
+
+const liveProject = process.env.OPENCHAT_TEST_BROWSER_PROJECT
+const liveAuth = process.env.OPENCHAT_TEST_BROWSER_AUTH
+
+test.describe("OpenChat live browser", () => {
+  test.use({ launchOptions: { chromiumSandbox: true } })
+
+  for (const scenario of [
+    { locale: "ar", dir: "rtl", width: 390, height: 844, theme: "dark", title: "كيف أقدر أساعدك اليوم؟",
+      suggestion: "تعلم شيئًا جديدًا", draft: "اشرح لي هذا الموضوع خطوة بخطوة:" },
+    { locale: "en", dir: "ltr", width: 1440, height: 900, theme: "light", title: "What can I help you with?",
+      suggestion: "Learn something", draft: "Explain this topic step by step:" },
+  ] as const) {
+    test(`OpenChat live browser: ${scenario.locale} ${scenario.theme} at ${scenario.width}px`, async ({ page, request }) => {
+      test.skip(!liveProject || !liveAuth, "requires an authenticated live OpenChat server")
+      if (!liveProject || !liveAuth) return
+      const directory = liveProject
+      const response = await request.get("/api/info", { headers: { Authorization: `Basic ${liveAuth}` } })
+      expect(response.ok()).toBe(true)
+      expect(await response.json()).toHaveProperty("pid")
+      await page.setViewportSize({ width: scenario.width, height: scenario.height })
+      const draftID = `draft_live_${scenario.locale}`
+      await seed(page, {
+        locale: scenario.locale,
+        tabs: [{ draft: draftID, directory }],
+        storage: { "opencode-color-scheme": scenario.theme },
+      })
+      await page.goto(`${draftHref(draftID)}&auth_token=${encodeURIComponent(liveAuth)}`)
+      await expect(page.getByRole("heading", { name: scenario.title, exact: true })).toBeVisible()
+      await expect(page.locator("html")).toHaveAttribute("dir", scenario.dir)
+      await expect(page.locator("html")).toHaveCSS("color-scheme", scenario.theme)
+      const editor = page.locator('[data-component="composer-editor"]')
+      await expect(editor).toBeEditable()
+      const suggestion = page.getByRole("button", { name: scenario.suggestion, exact: true })
+      await suggestion.focus()
+      await expect(suggestion).toBeFocused()
+      await suggestion.press("Enter")
+      await expect(editor).toBeFocused()
+      await expect(editor).toContainText(scenario.draft)
+      await expect(page).toHaveURL(/\/new-session\?draftId=/)
+      expect(await page.locator("html").evaluate((element) => element.scrollWidth)).toBeLessThanOrEqual(scenario.width)
+    })
+  }
+})
