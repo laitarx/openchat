@@ -1,5 +1,6 @@
+import { readFile } from "node:fs/promises"
 import { expect, test, type Locator, type Page } from "@playwright/test"
-import type { OpenCodeEvent, SessionMessageInfo, WorktreeDirectory } from "@opencode/client/promise"
+import type { ModelListOutput, OpenCodeEvent, SessionMessageInfo, SessionMessagesResponse, WorktreeDirectory } from "@opencode/client/promise"
 import { timelinePresets } from "@opencode/session-ui/timeline/detail"
 import { draftHref, expectPath, holdRoute, NO_PROVIDER, project, provider, seed, sessionHref, T0 } from "../utils/app"
 import { mockOpenCodeServer } from "../utils/mock-server"
@@ -1880,4 +1881,113 @@ test.describe("OpenChat live browser", () => {
       expect(await page.locator("html").evaluate((element) => element.scrollWidth)).toBeLessThanOrEqual(scenario.width)
     })
   }
+})
+
+test("OpenChat live browser: contextual memory across two views reaches a local model after approval", async ({ page, context, request }) => {
+  const receipts = process.env.OPENCHAT_TEST_MODEL_RECEIPTS
+  test.skip(!liveProject || !liveAuth || !receipts, "requires the real OpenChat server and loopback model")
+  if (!liveProject || !liveAuth || !receipts) return
+
+  const catalogDiagnostics: string[] = []
+  page.on("response", (response) => {
+    const path = new URL(response.url()).pathname
+    if (["/api/info", "/api/agent", "/api/model", "/api/provider"].includes(path))
+      catalogDiagnostics.push(`${path} → ${response.status()}`)
+  })
+  const modelName = "SmolLM2 field fixture"
+  const modelKey = { providerID: "openchat-field", modelID: "smollm2" }
+  const storage = {
+    "opencode.global.dat:model": { user: [{ ...modelKey, visibility: "show" }], recent: [modelKey], variant: {} },
+  }
+  const other = await context.newPage()
+  const drafts = ["draft_memory_primary", "draft_memory_secondary"]
+  for (const [index, view] of [page, other].entries()) {
+    await seed(view, { locale: "en", storage, tabs: drafts.map((draft) => ({ draft, directory: liveProject })) })
+    await view.goto(draftHref(drafts[index]) + "&auth_token=" + encodeURIComponent(liveAuth))
+    await view.getByText("Memory & project instructions", { exact: true }).click()
+  }
+
+  const personal = page.getByRole("group", { name: "Personal memory", exact: true })
+  const remotePersonal = other.getByRole("group", { name: "Personal memory", exact: true })
+  const firstNote = personal.getByRole("textbox", { name: "Personal memory", exact: true })
+  const otherNote = remotePersonal.getByRole("textbox", { name: "Personal memory", exact: true })
+  const save = personal.getByRole("button", { name: "Save locally", exact: true })
+  await firstNote.fill("The favorite color for project Cedar is red.")
+  await save.click()
+  await expect(otherNote).toHaveValue("The favorite color for project Cedar is red.")
+  await firstNote.fill("Unsaved changes in the first view.")
+  const approved = "The favorite color for project Cedar is blue."
+  const unrelated = "The appointment is on Thursday."
+  await otherNote.fill(approved + "\n\n" + unrelated)
+  await remotePersonal.getByRole("button", { name: "Save locally", exact: true }).click()
+  await expect(personal.getByText(/saved note changed in another open view/)).toBeVisible()
+  await expect(save).toBeDisabled()
+  await personal.getByRole("button", { name: "Reload saved note", exact: true }).click()
+  await expect(firstNote).toHaveValue(approved + "\n\n" + unrelated)
+  await personal.getByRole("checkbox", { name: "Suggest relevant saved paragraphs locally" }).check()
+
+  const list = await request.get("/api/model", {
+    headers: { Authorization: "Basic " + liveAuth },
+    params: { "location[directory]": liveProject },
+  })
+  expect(list.ok()).toBe(true)
+  const catalog: ModelListOutput = await list.json()
+  expect(catalog.data).toContainEqual(expect.objectContaining({ providerID: "openchat-field", id: "smollm2" }))
+  const modelControl = page.locator('[data-action="composer-model"]')
+  const allModels = page.getByRole("button", { name: "All available models", exact: true })
+  try {
+    await expect(modelControl.or(allModels).first()).toBeVisible({ timeout: 10_000 })
+    if (!(await modelControl.isVisible()) || !(await modelControl.textContent())?.includes(modelName)) {
+      await (await modelControl.isVisible() ? modelControl : allModels).click()
+      await page.getByPlaceholder("Search models", { exact: true }).fill(modelName)
+      const row = page.locator('[data-slot="search-list-row"][data-option-key="openchat-field:smollm2"]')
+      await expect(row).toBeVisible()
+      await row.click()
+    }
+    await expect(modelControl).toContainText(modelName)
+  } catch (error) {
+    console.error("Browser catalog requests:", catalogDiagnostics.join(", "))
+    console.error((await page.locator("body").ariaSnapshot()).slice(0, 6000))
+    throw error
+  }
+  const editor = page.locator('[data-component="composer-editor"]')
+  const question = "What is the favorite color for project Cedar? Answer in one word."
+  await editor.fill(question)
+  const recall = page.getByRole("region", { name: "Use these saved memories on the next send", exact: true })
+  const include = recall.getByRole("checkbox")
+  await expect(recall).toContainText(approved)
+  await expect(recall).not.toContainText(unrelated)
+  await expect(include).not.toBeChecked()
+  await include.check()
+  const sent = page.waitForRequest(req => req.method() === "POST" && /\/api\/session\/[^/]+\/prompt$/.test(new URL(req.url()).pathname))
+  await submit(page).click()
+  const outgoing = await sent
+  expect(outgoing.postDataJSON().text).toContain(approved)
+  expect(outgoing.postDataJSON().text).not.toContain(unrelated)
+  await expect.poll(async () => {
+    const calls = (await readFile(receipts, "utf8")).trim().split("\n").filter(Boolean).map(line => JSON.parse(line))
+    const body = calls.filter(call => call.model === "smollm2").map(call => JSON.stringify(call.messages))
+      .find(messages => messages.includes("Answer the prompt using the supplied memory.") && messages.includes(question)) ?? ""
+    return { approved: body.includes(approved), unrelated: body.includes(unrelated) }
+  }).toEqual({ approved: true, unrelated: false })
+  const messages = new URL(outgoing.url())
+  messages.pathname = messages.pathname.replace(/\/prompt$/, "/message")
+  messages.searchParams.set("limit", "20")
+  await expect.poll(async () => {
+    const response = await request.get(messages.href, { headers: { Authorization: "Basic " + liveAuth } })
+    expect(response.ok()).toBe(true)
+    const history: SessionMessagesResponse = await response.json()
+    return history.data.some(item => item.type === "assistant" && item.time.completed && !item.error &&
+      item.model.providerID === "openchat-field" && item.model.id === "smollm2")
+  }, { timeout: 20_000 }).toBe(true)
+
+  await remotePersonal.getByRole("button", { name: "Clear saved note", exact: true }).click()
+  await expect(otherNote).toHaveValue("")
+  const third = await context.newPage()
+  await seed(third, { locale: "en", tabs: [{ draft: "draft_memory_after_delete", directory: liveProject }] })
+  await third.goto(draftHref("draft_memory_after_delete") + "&auth_token=" + encodeURIComponent(liveAuth))
+  await third.getByText("Memory & project instructions", { exact: true }).click()
+  await expect(third.getByRole("textbox", { name: "Personal memory", exact: true })).toHaveValue("")
+  await third.locator('[data-component="composer-editor"]').fill(question)
+  await expect(third.getByRole("region", { name: "Use these saved memories on the next send", exact: true })).toHaveCount(0)
 })
