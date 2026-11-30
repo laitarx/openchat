@@ -1,0 +1,21 @@
+OpenChat Windows x64 installer preview
+OpenChat is an independent fork of OpenCode (MIT).
+Source: https://github.com/laitarx/openchat
+
+Install for the current Windows user and open OpenChat Preview from Start.
+Keep its console open and visit the printed loopback address in your browser.
+Sign in with username opencode and the session password shown in the console.
+Press Ctrl+C to stop the server before installing another build or uninstalling.
+
+OpenChat uses the same OpenChatData folder under your profile as the portable build.
+With OpenChat stopped, copy the entire OpenChatData folder to back it up. To restore,
+keep a copy of your current folder and replace it with your backup before starting.
+The folder can contain private data, including conversations and provider credentials.
+Browser-local preferences also depend on your browser profile and address.
+
+The installer leaves OpenChatData in place on uninstall. To upgrade manually, get a
+new installer and its SHA256 from the OpenChat fork's GitHub Actions, verify the
+file hash, close OpenChat, and run the installer. No automatic updater is configured.
+The engine also includes the upstream CLI. Do not use its upstream upgrade commands.
+This development preview is unsigned and has no publication or release approval.
+Optional integrations still require their own runtimes and permissions.
