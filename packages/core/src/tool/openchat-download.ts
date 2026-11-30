@@ -17,6 +17,7 @@ const MAX_BYTES = 10 * 1024 * 1024
 export function downloadKind(server: string, tool: string) {
   if (["openchat_documents", "documents"].includes(server) && tool === "export_document") return "document"
   if (["openchat_comfyui", "comfyui"].includes(server) && tool === "comfy_download") return "media"
+  if (server === "openchat_speech" && tool === "speak_local") return "media"
 }
 
 export function openchatDownload(server: string, tool: string, content: readonly Mcp.ToolResultContent[]) {
@@ -29,11 +30,12 @@ export function openchatDownload(server: string, tool: string, content: readonly
   try { name = decodeURIComponent(part.uri.slice(prefix.length)) } catch { return }
   if (!/^[\p{L}\p{N}_][\p{L}\p{N}\p{M}_ .()-]{0,119}$/u.test(name)) return
   const extension = name.split(".").pop()?.toLowerCase() ?? ""
-  const allowed = kind === "media" ? MEDIA_MIME_BY_EXT : MIME_BY_EXT
+  const allowed = server === "openchat_speech" ? { wav: "audio/wav" } : kind === "media" ? MEDIA_MIME_BY_EXT : MIME_BY_EXT
   if (!Object.hasOwn(allowed, extension) || allowed[extension] !== part.mimeType) return
   if (part.data.length > Math.ceil(MAX_BYTES / 3) * 4 || !/^[A-Za-z0-9+/]*={0,2}$/.test(part.data) || part.data.length % 4 !== 0) return
   const bytes = Buffer.from(part.data, "base64")
   if (bytes.length > MAX_BYTES || bytes.toString("base64") !== part.data) return
   if (kind === "media" && !bytes.length) return
+  if (server === "openchat_speech" && (bytes.length < 44 || bytes.toString("ascii", 0, 4) !== "RIFF" || bytes.toString("ascii", 8, 12) !== "WAVE")) return
   return { name, mime: part.mimeType, bytes, kind }
 }
