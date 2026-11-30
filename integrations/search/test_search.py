@@ -55,6 +55,17 @@ class SearchTest(unittest.TestCase):
         self.assertEqual([item["url"] for item in answer["results"]], ["https://example.org/a", "https://example.net/b"])
         self.assertEqual(answer["results"][0]["title"], "Title")
 
+    def test_arxiv_legacy_identifiers_use_the_same_https_abstract(self):
+        hits = server.results({"results": [
+            {"url": "http://arxiv.org/abs/1206.1706v1"},
+            {"url": "https://arxiv.org/abs/1206.1706v1"},
+            {"url": "http://example.org/abs/1206.1706v1"},
+        ]}, 5)
+        self.assertEqual([hit["url"] for hit in hits], [
+            "https://arxiv.org/abs/1206.1706v1",
+            "http://example.org/abs/1206.1706v1",
+        ])
+
     def test_source_requires_recent_id_and_confirmation(self):
         hit = server.search_web("test")["results"][0]
         with self.assertRaises(ValueError):

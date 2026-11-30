@@ -67,6 +67,9 @@ def results(payload: dict, limit: int) -> list[dict]:
                 continue
         except ValueError:
             continue
+        # arXiv Atom entries can use legacy HTTP identifiers for the same HTTPS abstract.
+        if parsed.scheme == "http" and parsed.netloc == "arxiv.org" and parsed.path.startswith("/abs/"):
+            url = parsed._replace(scheme="https").geturl()
         if len(url) > 2000 or any(ord(char) < 32 for char in url) or url in seen:
             continue
         seen.add(url)
