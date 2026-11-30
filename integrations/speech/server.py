@@ -1,14 +1,19 @@
 """Opt-in offline speech transcription with the existing Faster-Whisper engine."""
 from __future__ import annotations
+import base64
 import io
 import math
 import os
 from pathlib import Path
 import re
+import shutil
+import subprocess
+import tempfile
 import threading
 import wave
 
 from mcp.server.fastmcp import FastMCP
+from mcp.types import BlobResourceContents, EmbeddedResource
 
 mcp = FastMCP("OpenChat Speech")
 ROOT = Path(os.environ.get("OPENCHAT_AUDIO_ROOT", "openchat-audio")).expanduser().resolve()
@@ -126,6 +131,44 @@ def transcribe_audio(name: str, language: str = "auto", confirmed: bool = False)
                 "truncated": truncated, "warning": "Machine transcription may contain errors; review before relying on it."}
     finally:
         LOCK.release()
+
+
+@mcp.tool()
+def speak_local(text: str, language: str = "ar", confirmed: bool = False) -> list[EmbeddedResource]:
+    """After explicit user approval, synthesize short Arabic or English text offline using installed eSpeak NG. Returns an audio download, not a model audio attachment. The voice is synthetic and not a clone."""
+    if not confirmed:
+        raise ValueError("Ask the user to approve local speech synthesis first")
+    if language not in ("ar", "en"):
+        raise ValueError("Choose ar or en")
+    if not text.strip() or len(text) > 1200 or "\\x00" in text:
+        raise ValueError("Choose nonempty text of at most 1200 characters")
+    binary = shutil.which("espeak-ng")
+    if not binary:
+        raise RuntimeError("Install eSpeak NG locally to enable speech synthesis")
+    # No shell, custom command arguments, arbitrary output paths or network service.
+    with tempfile.TemporaryDirectory(prefix="openchat-tts-") as folder:
+        output = Path(folder) / "speech.wav"
+        try:
+            subprocess.run([binary, "-v", language, "-s", "155", "-w", str(output), "--stdin"],
+                           input=text.encode("utf-8"), stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL, timeout=20, check=True)
+        except (subprocess.SubprocessError, OSError) as exc:
+            raise RuntimeError("Local speech synthesis failed or timed out") from exc
+        if not output.is_file() or output.stat().st_size > 10 * 1024 * 1024:
+            raise ValueError("Generated audio is missing or too large")
+        data = output.read_bytes()
+        with wave.open(io.BytesIO(data), "rb") as audio:
+            if audio.getnchannels() not in (1, 2) or audio.getsampwidth() != 2 or not 8000 <= audio.getframerate() <= 48000:
+                raise ValueError("Unsupported synthesized WAV")
+            frames = audio.getnframes()
+            if not 0 < frames / audio.getframerate() <= 180:
+                raise ValueError("Generated audio exceeds duration limit")
+            if len(audio.readframes(frames)) != frames * audio.getnchannels() * audio.getsampwidth():
+                raise ValueError("Truncated synthesized audio")
+        return [EmbeddedResource(type="resource", resource=BlobResourceContents(
+            uri="openchat-download://media/openchat-speech.wav", mimeType="audio/wav",
+            blob=base64.b64encode(data).decode("ascii"),
+        ))]
 
 
 if __name__ == "__main__":
