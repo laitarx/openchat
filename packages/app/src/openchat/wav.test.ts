@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { encodeWav } from "./wav"
+import { encodeWav, recordedSignal } from "./wav"
 
 describe("OpenChat PCM audio", () => {
   test("writes PCM16 mono header and signed samples", () => {
@@ -19,4 +19,17 @@ describe("OpenChat PCM audio", () => {
     expect(() => encodeWav([new Float32Array(480001)], 8000)).toThrow()
     expect(() => encodeWav([new Float32Array(1)], 96000)).toThrow()
   })
+})
+
+test("recording signal metrics distinguish silence, quiet and clipping without speech inference", () => {
+  const signal = (samples: number[]) => recordedSignal(encodeWav([new Float32Array(samples)], 16000))
+  const silent = signal([0, 0, 0, 0])
+  expect(silent.silent).toBe(true)
+  expect(silent.peakDb).toBe(-120)
+  expect(signal([0.001, -0.001, 0.001, -0.001]).quiet).toBe(true)
+  const healthy = signal([0.2, -0.2, 0.2, -0.2])
+  expect(healthy.quiet).toBe(false)
+  expect(healthy.clipped).toBe(false)
+  expect(healthy.rmsDb).toBeCloseTo(-14, 0)
+  expect(signal([1, -1, 1, -1]).clipped).toBe(true)
 })
