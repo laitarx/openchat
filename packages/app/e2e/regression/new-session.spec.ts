@@ -1887,6 +1887,12 @@ test("OpenChat live browser: contextual memory across two views reaches a local 
   test.skip(!liveProject || !liveAuth || !localModel, "requires the real OpenChat server and loopback model")
   if (!liveProject || !liveAuth || !localModel) return
 
+  const catalogDiagnostics: string[] = []
+  page.on("response", (response) => {
+    const path = new URL(response.url()).pathname
+    if (["/api/info", "/api/agent", "/api/model", "/api/provider"].includes(path))
+      catalogDiagnostics.push(`${path} → ${response.status()}`)
+  })
   const modelName = "SmolLM2 field fixture"
   const modelKey = { providerID: "openchat-field", modelID: "smollm2" }
   const storage = {
@@ -1932,13 +1938,14 @@ test("OpenChat live browser: contextual memory across two views reaches a local 
     await expect(modelControl.or(allModels).first()).toBeVisible({ timeout: 10_000 })
     if (!(await modelControl.isVisible()) || !(await modelControl.textContent())?.includes(modelName)) {
       await (await modelControl.isVisible() ? modelControl : allModels).click()
-      const modelSearch = page.getByPlaceholder("Search models", { exact: true })
-      await modelSearch.fill(modelName)
-      await modelSearch.press("ArrowDown")
-      await modelSearch.press("Enter")
+      await page.getByPlaceholder("Search models", { exact: true }).fill(modelName)
+      const row = page.locator('[data-slot="search-list-row"][data-option-key="openchat-field:smollm2"]')
+      await expect(row).toBeVisible()
+      await row.click()
     }
     await expect(modelControl).toContainText(modelName)
   } catch (error) {
+    console.error("Browser catalog requests:", catalogDiagnostics.join(", "))
     console.error((await page.locator("body").ariaSnapshot()).slice(0, 6000))
     throw error
   }
