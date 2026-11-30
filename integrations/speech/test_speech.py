@@ -1,9 +1,11 @@
+import ctypes
 import io
 from pathlib import Path
+import sys
 import tempfile
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, call, patch
 import wave
 
 import server
@@ -55,6 +57,34 @@ class SpeechTest(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     server.speak_local(text, language, confirmed)
             locate.assert_not_called()
+
+    def test_windows_cuda_loads_only_configured_cublas_in_dependency_order(self):
+        for name in ("model.bin", "config.json", "tokenizer.json"):
+            (self.root / name).touch()
+        dll_dir = self.root / "cuda"
+        dll_dir.mkdir()
+        libs = ("cublasLt64_12.dll", "cublas64_12.dll")
+        for name in libs:
+            (dll_dir / name).touch()
+        fake_model = SimpleNamespace(WhisperModel=Mock())
+        settings = {
+            "OPENCHAT_WHISPER_MODEL": str(self.root),
+            "OPENCHAT_WHISPER_DEVICE": "cuda",
+            "OPENCHAT_WHISPER_CUDA_DLL_DIR": str(dll_dir),
+        }
+        with patch.dict("os.environ", settings), patch.object(sys, "platform", "win32"), \
+                patch.dict(sys.modules, {"faster_whisper": fake_model}), patch.object(server, "_model", None), \
+                patch.object(ctypes, "WinDLL", create=True) as load:
+            (dll_dir / libs[0]).unlink()
+            with self.assertRaisesRegex(ValueError, "two cuBLAS"):
+                server.get_model()
+            load.assert_not_called()
+            fake_model.WhisperModel.assert_not_called()
+            (dll_dir / libs[0]).touch()
+            server.get_model()
+            self.assertEqual(load.call_args_list, [call(str(dll_dir / name)) for name in libs])
+            self.assertEqual(fake_model.WhisperModel.call_args.kwargs["device"], "cuda")
+            self.assertEqual(fake_model.WhisperModel.call_args.kwargs["compute_type"], "float16")
 
     def test_no_model_download_without_local_files(self):
         with patch.dict("os.environ", {"OPENCHAT_WHISPER_MODEL": str(self.root)}), patch.object(server, "_model", None):
