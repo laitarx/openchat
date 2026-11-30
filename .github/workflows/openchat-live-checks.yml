@@ -92,6 +92,7 @@ jobs:
             - name: arxiv
               categories: [science, general]
           YAML
+          printf 'server:\n  secret_key: "%s"\n' "$(openssl rand -hex 32)" >> "$config/settings.yml"
           docker run -d --name openchat-live-search -p 127.0.0.1:18080:8080 \
             -v "$config:/etc/searxng" \
             ghcr.io/searxng/searxng:2026.11.23-a7163d091@sha256:c9ea2372a7f1fb3fc01fda5bacfde4adc871621ad96d9cdec903b4cbe542fcf8

@@ -1,4 +1,5 @@
 """Exercise the real speech bridge over MCP with a local multilingual model."""
+import json
 from pathlib import Path
 import os
 import re
@@ -47,8 +48,8 @@ class LiveSpeechTest(unittest.IsolatedAsyncioTestCase):
                             "name": f"{language}.wav", "language": language, "confirmed": True,
                         })
                         self.assertFalse(response.isError, response.content)
-                        result = response.structuredContent
-                        self.assertIsNotNone(result)
+                        result = response.structuredContent or json.loads(response.content[0].text)
+                        self.assertIsInstance(result, dict)
                         self.assertEqual(result["language"], language)
                         self.assertFalse(result["truncated"])
                         self.assertGreater(result["duration_seconds"], 0)

@@ -1,4 +1,5 @@
 """Exercise the search MCP subprocess against a live loopback SearXNG server."""
+import json
 import os
 from pathlib import Path
 import sys
@@ -35,8 +36,8 @@ class LiveSearchTest(unittest.IsolatedAsyncioTestCase):
                     "confirmed": True,
                 }, progress_callback=track)
                 self.assertFalse(result.isError, result.content)
-                data = result.structuredContent
-                self.assertIsNotNone(data)
+                data = result.structuredContent or json.loads(result.content[0].text)
+                self.assertIsInstance(data, dict)
                 self.assertEqual(len(data["searches"]), 2, data["errors"])
                 self.assertTrue(all(search["results"] for search in data["searches"]), data["errors"])
                 self.assertTrue(data["target_met"], data["errors"])

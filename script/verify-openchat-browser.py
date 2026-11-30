@@ -21,7 +21,7 @@ def main():
     if not bun or not launcher.APP_INDEX.is_file():
         raise RuntimeError("Install Bun and build the app first.")
     with tempfile.TemporaryDirectory(prefix="openchat-browser-") as directory:
-        root = Path(directory)
+        root = Path(directory).resolve()
         data = root / "isolated"
         project = root / "project"
         project.mkdir()
