@@ -1,4 +1,4 @@
-import { createMemo, createSignal } from "solid-js"
+import { createEffect, createMemo, createSignal } from "solid-js"
 import type { Prompt } from "@/composer/state"
 import { insertNote } from "./context"
 import { relevantMemory } from "./memory-relevance"
@@ -20,6 +20,10 @@ export function useOpenChatRecall(input: { text: () => string; scope: () => stri
   const entries = createMemo(() => ready() && input.allowed() ? recallPreview(note.text, input.text(), note.suggest) : [])
   const signature = () => recallFingerprint(input.scope(), input.text(), entries())
   const selected = () => entries().length > 0 && approved() === signature()
+  createEffect(() => {
+    const approval = approved()
+    if (approval && approval !== signature()) setApproved(undefined)
+  })
 
   return {
     entries,
