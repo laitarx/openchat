@@ -86,6 +86,8 @@ jobs:
           use_default_settings:
             engines:
               keep_only: [wikipedia, arxiv]
+          general:
+            contact_url: https://github.com/laitarx/openchat/issues
           search:
             formats: [html, json]
           engines:

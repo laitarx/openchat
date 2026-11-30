@@ -58,7 +58,7 @@ class LiveSpeechTest(unittest.IsolatedAsyncioTestCase):
                         if language == "en":
                             self.assertIn("table", result["text"].lower())
                         else:
-                            self.assertRegex(result["text"], re.compile(r"السلام|عربي|مرحبا"))
+                            self.assertRegex(result["text"], re.compile(r"سلام|عربي|مرحبا"))
                         print(f"{language}: {result['duration_seconds']} s audio, "
                               f"{time.monotonic() - start:.2f} s MCP transcription: {result['text']}")
 

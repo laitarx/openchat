@@ -40,7 +40,11 @@ class LiveSearchTest(unittest.IsolatedAsyncioTestCase):
                 self.assertIsInstance(data, dict)
                 self.assertEqual(len(data["searches"]), 2, data["errors"])
                 self.assertTrue(all(search["results"] for search in data["searches"]), data["errors"])
-                self.assertTrue(data["target_met"], data["errors"])
+                self.assertTrue(data["target_met"], {
+                    "results": [[hit["url"] for hit in item["results"]] for item in data["searches"]],
+                    "source_status": [(item["url"], item["source"]["status"]) for item in data["evidence"]],
+                    "errors": data["errors"],
+                })
                 fetched = [item for item in data["evidence"] if item["source"]["status"] == "fetched_text"]
                 self.assertEqual(len({item["url"] for item in fetched}), 2)
                 for item in fetched:
