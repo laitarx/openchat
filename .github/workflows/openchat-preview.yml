@@ -109,8 +109,11 @@ jobs:
           bun-version-file: package.json
       - name: Install source dependencies
         run: bun install --frozen-lockfile
-      - name: Install optional document integration
+      - name: Install optional document and speech integration dependencies
         run: |
+          sudo apt-get update
+          sudo apt-get install -y espeak-ng
+          echo "OPENCHAT_TEST_ESPEAK=1" >> "$GITHUB_ENV"
           python3 -m venv "$RUNNER_TEMP/openchat-python"
           "$RUNNER_TEMP/openchat-python/bin/python" -m pip install -r integrations/documents/requirements.txt
           echo "OPENCHAT_TEST_PYTHON=$RUNNER_TEMP/openchat-python/bin/python" >> "$GITHUB_ENV"
@@ -128,6 +131,9 @@ jobs:
           test/session-runner-retry.test.ts
           test/automation.test.ts
           test/automation-event.test.ts
+      - name: Real server automation and durable job regression tests
+        working-directory: packages/server
+        run: bun run ../core/script/test.ts test/automation.test.ts test/job.test.ts
   search:
     if: github.repository == 'laitarx/openchat'
     runs-on: ubuntu-latest
