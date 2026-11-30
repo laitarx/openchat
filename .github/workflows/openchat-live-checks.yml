@@ -95,7 +95,7 @@ jobs:
           docker run -d --name openchat-live-search -p 127.0.0.1:18080:8080 \
             -v "$config:/etc/searxng" \
             ghcr.io/searxng/searxng:2026.11.23-a7163d091@sha256:c9ea2372a7f1fb3fc01fda5bacfde4adc871621ad96d9cdec903b4cbe542fcf8
-          curl --fail --silent --show-error --retry 12 --retry-connrefused --retry-delay 2 \
+          curl --fail --silent --show-error --retry 12 --retry-all-errors --retry-delay 2 \
             --max-time 5 http://127.0.0.1:18080/healthz -o /dev/null
       - name: Collect two readable live sources through MCP stdio
         env:

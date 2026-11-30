@@ -1,2 +1,4 @@
 mcp>=1.12,<2
 faster-whisper>=1.1,<2
+# Faster-Whisper 1.2.1 still supplies metadata_errors to av.open (SYSTRAN/faster-whisper#1495).
+av>=11,<19
