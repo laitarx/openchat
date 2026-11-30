@@ -9,6 +9,18 @@ on:
       - "integrations/speech/**"
       - "script/verify-openchat-browser.py"
       - "packages/app/e2e/regression/new-session.spec.ts"
+      - "packages/app/src/openchat/**"
+      - "packages/cli/src/app-assets.ts"
+  push:
+    branches: [openchat-foundation]
+    paths:
+      - ".github/workflows/openchat-live-checks.yml"
+      - "integrations/search/**"
+      - "integrations/speech/**"
+      - "script/verify-openchat-browser.py"
+      - "packages/app/e2e/regression/new-session.spec.ts"
+      - "packages/app/src/openchat/**"
+      - "packages/cli/src/app-assets.ts"
   workflow_dispatch:
 
 permissions:
