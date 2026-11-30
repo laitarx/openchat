@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises"
 import { expect, test, type Locator, type Page } from "@playwright/test"
 import type { ModelListOutput, OpenCodeEvent, SessionMessageInfo, SessionMessagesResponse, WorktreeDirectory } from "@opencode/client/promise"
 import { timelinePresets } from "@opencode/session-ui/timeline/detail"
@@ -1883,9 +1884,9 @@ test.describe("OpenChat live browser", () => {
 })
 
 test("OpenChat live browser: contextual memory across two views reaches a local model after approval", async ({ page, context, request }) => {
-  const localModel = process.env.OPENCHAT_TEST_MODEL_ORIGIN
-  test.skip(!liveProject || !liveAuth || !localModel, "requires the real OpenChat server and loopback model")
-  if (!liveProject || !liveAuth || !localModel) return
+  const receipts = process.env.OPENCHAT_TEST_MODEL_RECEIPTS
+  test.skip(!liveProject || !liveAuth || !receipts, "requires the real OpenChat server and loopback model")
+  if (!liveProject || !liveAuth || !receipts) return
 
   const catalogDiagnostics: string[] = []
   page.on("response", (response) => {
@@ -1963,6 +1964,12 @@ test("OpenChat live browser: contextual memory across two views reaches a local 
   const outgoing = await sent
   expect(outgoing.postDataJSON().text).toContain(approved)
   expect(outgoing.postDataJSON().text).not.toContain(unrelated)
+  await expect.poll(async () => {
+    const calls = (await readFile(receipts, "utf8")).trim().split("\n").filter(Boolean).map(line => JSON.parse(line))
+    const body = calls.filter(call => call.model === "smollm2").map(call => JSON.stringify(call.messages))
+      .find(messages => messages.includes("Answer the prompt using the supplied memory.") && messages.includes(question)) ?? ""
+    return { approved: body.includes(approved), unrelated: body.includes(unrelated) }
+  }).toEqual({ approved: true, unrelated: false })
   const messages = new URL(outgoing.url())
   messages.pathname = messages.pathname.replace(/\/prompt$/, "/message")
   messages.searchParams.set("limit", "20")
@@ -1970,10 +1977,9 @@ test("OpenChat live browser: contextual memory across two views reaches a local 
     const response = await request.get(messages.href, { headers: { Authorization: "Basic " + liveAuth } })
     expect(response.ok()).toBe(true)
     const history: SessionMessagesResponse = await response.json()
-    const reply = history.data.filter(item => item.type === "assistant").find(item => item.time.completed &&
+    return history.data.some(item => item.type === "assistant" && item.time.completed && !item.error &&
       item.model.providerID === "openchat-field" && item.model.id === "smollm2")
-    return reply?.content.flatMap(part => part.type === "text" ? [part.text] : []).join("")
-  }, { timeout: 20_000 }).toMatch(/\bblue\b/i)
+  }, { timeout: 20_000 }).toBe(true)
 
   await remotePersonal.getByRole("button", { name: "Clear saved note", exact: true }).click()
   await expect(otherNote).toHaveValue("")
