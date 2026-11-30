@@ -1,12 +1,11 @@
 import { createEffect, createMemo, For, Show } from "solid-js"
 import { relevantMemory } from "./memory-relevance"
 import { createStore } from "solid-js/store"
-import { Schema } from "effect"
 import { useLanguage } from "@/runtime/i18n/language"
 import { useServerSDK } from "@/runtime/server/client"
 import { usePlatform } from "@/runtime/platform/platform"
-import { Persist, persisted } from "@/runtime/persistence/storage"
-import { Persistence } from "@/runtime/persistence/schema"
+import { Persist } from "@/runtime/persistence/storage"
+import { useSavedMemoryNote } from "./memory-store"
 import { writeClipboard } from "@opencode/session-ui/copy"
 import { showToast } from "@/shell/notifications/toast"
 import { promptLength } from "@/composer/prompt-parts"
@@ -16,8 +15,6 @@ import { OpenChatProfiles } from "./profiles"
 import { encodeNoteBackup, parseNoteBackup } from "./note-backup"
 import { appendCandidate, memoryEntries, removeMemoryEntry, reconcileNoteDraft } from "./memory-capture"
 
-const Note = Persistence.struct({ text: Schema.String, suggest: Schema.Boolean })
-const initial = { text: "", suggest: false }
 const labels = {
   en: {
     title: "Memory & project instructions",
@@ -131,7 +128,7 @@ export function OpenChatMemory(props: MemoryActions & { directory: () => string;
 }
 
 function StoredNote(props: MemoryActions & { target: ReturnType<typeof Persist.global>; label: string; directory?: string; candidate?: string }) {
-  const [note, setNote, , ready] = persisted({ ...props.target, sync: true }, Note, initial)
+  const [note, setNote, , ready] = useSavedMemoryNote(props.target)
   const language = useLanguage()
   const copy = () => labels[language.locale() === "ar" ? "ar" : "en"]
 
