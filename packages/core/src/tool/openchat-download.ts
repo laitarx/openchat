@@ -30,7 +30,7 @@ export function openchatDownload(server: string, tool: string, content: readonly
   try { name = decodeURIComponent(part.uri.slice(prefix.length)) } catch { return }
   if (!/^[\p{L}\p{N}_][\p{L}\p{N}\p{M}_ .()-]{0,119}$/u.test(name)) return
   const extension = name.split(".").pop()?.toLowerCase() ?? ""
-  const allowed = server === "openchat_speech" ? { wav: "audio/wav" } : kind === "media" ? MEDIA_MIME_BY_EXT : MIME_BY_EXT
+  const allowed: Readonly<Record<string, string>> = server === "openchat_speech" ? { wav: "audio/wav" } : kind === "media" ? MEDIA_MIME_BY_EXT : MIME_BY_EXT
   if (!Object.hasOwn(allowed, extension) || allowed[extension] !== part.mimeType) return
   if (part.data.length > Math.ceil(MAX_BYTES / 3) * 4 || !/^[A-Za-z0-9+/]*={0,2}$/.test(part.data) || part.data.length % 4 !== 0) return
   const bytes = Buffer.from(part.data, "base64")
