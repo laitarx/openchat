@@ -1,4 +1,7 @@
 """Exercise the real speech bridge over MCP with a local multilingual model."""
+import base64
+import io
+import wave
 import json
 from pathlib import Path
 import os
@@ -39,6 +42,17 @@ class LiveSpeechTest(unittest.IsolatedAsyncioTestCase):
             async with stdio_client(params) as (reader, writer):
                 async with ClientSession(reader, writer) as session:
                     await session.initialize()
+                    refused = await session.call_tool("speak_local", {"text": "Hello", "language": "en"})
+                    self.assertTrue(refused.isError)
+                    for lang, phrase in (("en", "Hello from OpenChat."), ("ar", "مرحبا من أوبن شات.")):
+                        spoken = await session.call_tool("speak_local", {"text": phrase, "language": lang, "confirmed": True})
+                        self.assertFalse(spoken.isError, spoken.content)
+                        resource = spoken.content[0].resource
+                        self.assertEqual(resource.mimeType, "audio/wav")
+                        raw = base64.b64decode(resource.blob, validate=True)
+                        with wave.open(io.BytesIO(raw), "rb") as wav:
+                            self.assertGreater(wav.getnframes(), 0)
+                            self.assertTrue(any(wav.readframes(wav.getnframes())))
                     denied = await session.call_tool("transcribe_audio", {"name": "en.wav", "language": "en"})
                     self.assertTrue(denied.isError)
                     self.assertIn("approve", str(denied.content))
