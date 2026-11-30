@@ -1,6 +1,8 @@
 import { DESKTOP_NATIVE_ENGLISH } from "./desktop-native"
 
 export const dict = {
+  "openchat.recall.approve": "Use these saved memories on the next send",
+  "openchat.recall.help": "Only the displayed personal memories will be added to the next message for the selected model. Unchecked by default. Changing the draft or the saved matches requires a new approval.",
   "experiment.voiceCalls": "Voice calls",
   "automations.title": "Automations",
   "automations.new": "New automation",
