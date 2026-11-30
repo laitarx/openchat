@@ -32,6 +32,7 @@ Source: "{#PayloadDir}\OpenChat.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#PayloadDir}\openchat-engine.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#PayloadDir}\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "README.txt"; DestDir: "{app}"; Flags: ignoreversion
+Source: "OpenChatUpdate.ps1"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{group}\OpenChat Preview"; Filename: "{app}\OpenChat.exe"
