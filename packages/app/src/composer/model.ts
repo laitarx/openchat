@@ -28,7 +28,9 @@ import { createKnownServerSessions, createServerSessionEntries } from "@/shell/c
 import { rankSessionTitle } from "./session-match"
 import { useTabs } from "@/shell/tabs/tabs"
 import type { ComposerAdapter, ComposerControls, ComposerQueue } from "./adapter"
-import { isAttachment } from "./prompt-parts"
+import { isAttachment, promptLength } from "./prompt-parts"
+import { OPENCHAT_ENABLED } from "@/openchat/config"
+import { useOpenChatRecall } from "@/openchat/recall"
 import { isCommentItem } from "./state"
 import type { PromptHistoryComment } from "./history/entry"
 import { createComposerHistory } from "./history/store"
@@ -40,6 +42,7 @@ import { parseClientSlashCommand } from "./client-slash-command"
 
 export type ComposerModel = ComposerEditorModel & {
   readonly model: ComposerControls["model"]
+  readonly openchatRecall?: ReturnType<typeof useOpenChatRecall>
 }
 
 const sendFailedTitle = {
@@ -86,6 +89,11 @@ export function createComposerModel(adapter: ComposerAdapter, options?: { queue?
   })
 
   const mode = () => prompt.mode.current()
+  const recall = OPENCHAT_ENABLED ? useOpenChatRecall({
+    text: () => prompt.current().map((part) => "content" in part ? part.content : "").join(""),
+    scope: () => JSON.stringify([server.key, sdk().directory, adapter.kind === "active-session" ? adapter.session().id : null]),
+    allowed: () => mode() === "normal" && !options?.queue?.editing() && !options?.queue?.undoing(),
+  }) : undefined
   const history = createComposerHistory()
 
   const recent = createMemo(() => {
@@ -595,6 +603,13 @@ export function createComposerModel(adapter: ComposerAdapter, options?: { queue?
             return
           }
 
+          if (recall && controller.canSubmit() && submitView().canSubmit) {
+            const enriched = recall.consume(controller.parts(), "Relevant personal memory (user approved)")
+            if (enriched) {
+              const text = enriched.map((part) => "content" in part ? part.content : "").join("")
+              controller.onInput(text, enriched, promptLength(enriched))
+            }
+          }
           void submission.submit(new Event("submit"), submitOptions)
         },
         onStop: () => void submission.stop(),
@@ -603,6 +618,7 @@ export function createComposerModel(adapter: ComposerAdapter, options?: { queue?
   })
 
   Object.defineProperty(controller, "model", { get: () => adapter.controls().model })
+  Object.defineProperty(controller, "openchatRecall", { value: recall })
 
   command.register("composer-editor", () => [
     {
