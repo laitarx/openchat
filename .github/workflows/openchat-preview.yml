@@ -33,7 +33,7 @@ jobs:
         run: bun run typecheck:tsc
       - name: Run focused OpenChat tests
         working-directory: packages/app
-        run: bun test --conditions=browser --isolate --preload ../ui/test/solid-jsx.ts --preload ./happydom.ts ./src/openchat ./src/settings/model.test.ts
+        run: bun test --conditions=browser --isolate --preload ../ui/test/solid-jsx.ts --preload ./happydom.ts ./src/openchat ./src/settings/model.test.ts ./src/runtime/persistence/persist.test.ts
       - name: Build frontend
         working-directory: packages/app
         run: bun run build
