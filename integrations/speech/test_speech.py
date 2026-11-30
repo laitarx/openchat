@@ -49,6 +49,13 @@ class SpeechTest(unittest.TestCase):
         self.assertEqual(answer["language"], "ar")
         self.assertEqual(len(answer["segments"]), 2)
 
+    def test_speech_requires_approval_and_valid_text(self):
+        with patch.object(server.shutil, "which") as locate:
+            for text, language, confirmed in (("hello", "en", False), ("hello", "fr", True), ("", "en", True), ("x" * 1201, "en", True)):
+                with self.assertRaises(ValueError):
+                    server.speak_local(text, language, confirmed)
+            locate.assert_not_called()
+
     def test_no_model_download_without_local_files(self):
         with patch.dict("os.environ", {"OPENCHAT_WHISPER_MODEL": str(self.root)}), patch.object(server, "_model", None):
             with self.assertRaises(ValueError):
