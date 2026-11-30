@@ -1,4 +1,5 @@
 import ctypes
+import struct
 import io
 from pathlib import Path
 import sys
@@ -23,7 +24,7 @@ class SpeechTest(unittest.TestCase):
             out.setnchannels(1)
             out.setsampwidth(2)
             out.setframerate(16000)
-            out.writeframes(b"\0" * 32000)
+            out.writeframes(struct.pack("<hh", 4000, -4000) * 8000)
 
     def test_audio_validation_and_consent(self):
         self.assertEqual(server.checked_audio("sample.wav")[1], 1.0)
@@ -50,6 +51,46 @@ class SpeechTest(unittest.TestCase):
         self.assertEqual(answer["text"], "مرحبًا بالعالم")
         self.assertEqual(answer["language"], "ar")
         self.assertEqual(len(answer["segments"]), 2)
+
+    def test_signal_diagnostics_and_silent_guard(self):
+        def fixture(name, samples, channels=1):
+            with wave.open(str(self.root / name), "wb") as out:
+                out.setnchannels(channels)
+                out.setsampwidth(2)
+                out.setframerate(16000)
+                out.writeframes(samples)
+
+        fixture("silent.wav", bytes(32000))
+        fixture("quiet.wav", struct.pack("<hh", 10, -10) * 8000)
+        fixture("clipped.wav", struct.pack("<hh", 32767, -32768) * 8000)
+        fixture("cancelled.wav", struct.pack("<hh", 4000, -4000) * 16000, 2)
+        with patch.object(server, "get_model") as model:
+            with self.assertRaisesRegex(ValueError, "approve"):
+                server.inspect_audio("sample.wav")
+            quality = server.inspect_audio("sample.wav", True)
+            self.assertEqual(quality["flags"], [])
+            self.assertEqual(quality["active_signal_fraction"], 1.0)
+            self.assertEqual(quality["sample_rate_hz"], 16000)
+            self.assertIn("quiet_or_sparse_signal", server.inspect_audio("quiet.wav", True)["flags"])
+            self.assertIn("clipped", server.inspect_audio("clipped.wav", True)["flags"])
+            self.assertIn("silent", server.inspect_audio("cancelled.wav", True)["flags"])
+            answer = server.transcribe_audio("silent.wav", "ar", True)
+            self.assertEqual(answer["text"], "")
+            self.assertIn("silent", answer["audio_quality"]["flags"])
+            model.assert_not_called()
+
+    def test_comparison_modes_preserve_explicit_language_and_consent(self):
+        model = Mock()
+        model.transcribe.return_value = ([], SimpleNamespace(language="ar"))
+        with patch.object(server, "get_model", return_value=model):
+            for mode, beam, vad in (("standard", 3, True), ("careful", 5, True), ("unfiltered", 5, False)):
+                result = server.transcribe_audio("sample.wav", "ar", True, mode)
+                self.assertEqual(result["mode"], mode)
+                self.assertEqual(model.transcribe.call_args.kwargs["beam_size"], beam)
+                self.assertEqual(model.transcribe.call_args.kwargs["vad_filter"], vad)
+                self.assertEqual(model.transcribe.call_args.kwargs["language"], "ar")
+            with self.assertRaises(ValueError):
+                server.transcribe_audio("sample.wav", "ar", True, "unknown")
 
     def test_speech_requires_approval_and_valid_text(self):
         with patch.object(server.shutil, "which") as locate:
