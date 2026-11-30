@@ -1766,7 +1766,7 @@ test("OpenChat: contextual recall requires exact one-shot approval and sends onl
   const view = await openDraft(page, {
     name: "OpenChatRecall",
     seed: { locale: "en" },
-    onPrompt: (prompt) => void prompts.push(prompt.body.text),
+    onPrompt: (prompt) => void prompts.push(String(prompt.body.text ?? "")),
   })
   await page.getByText("Memory & project instructions", { exact: true }).click()
   const personal = page.getByRole("group", { name: "Personal memory", exact: true })
