@@ -1799,9 +1799,9 @@ test("OpenChat: tools dashboard reflects configured workspace MCPs and opens the
 const liveProject = process.env.OPENCHAT_TEST_BROWSER_PROJECT
 const liveAuth = process.env.OPENCHAT_TEST_BROWSER_AUTH
 
-test.describe("OpenChat live browser", () => {
-  test.use({ launchOptions: { chromiumSandbox: true } })
+if (liveProject && liveAuth) test.use({ launchOptions: { chromiumSandbox: true } })
 
+test.describe("OpenChat live browser", () => {
   for (const scenario of [
     { locale: "ar", dir: "rtl", width: 390, height: 844, theme: "dark", title: "كيف أقدر أساعدك اليوم؟",
       suggestion: "تعلم شيئًا جديدًا", draft: "اشرح لي هذا الموضوع خطوة بخطوة:" },

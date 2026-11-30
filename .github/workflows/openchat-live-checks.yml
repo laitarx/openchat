@@ -14,6 +14,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: openchat-live-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   live-browser:
     if: github.repository == 'laitarx/openchat'
