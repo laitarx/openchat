@@ -13,16 +13,22 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: openchat-installer-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   installer:
     if: github.repository == 'laitarx/openchat'
     runs-on: windows-2025
-    timeout-minutes: 30
+    timeout-minutes: 45
     env:
       OPENCODE_CHANNEL: openchat
       OPENCODE_VERSION: 0.0.0-openchat-preview
       VITE_OPENCHAT_CHAT_HOME: "1"
       OPENCHAT_PACKAGE_VERSION: 0.10.${{ github.run_number }}
+      OPENCHAT_PREVIOUS_REF: 01add639adf8c269a6040f1afda563879ffb3091
+      OPENCHAT_REQUIRE_DIFFERENT_ENGINE: "1"
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
         with:
@@ -35,12 +41,27 @@ jobs:
       - name: Compile engine with embedded OpenChat app
         working-directory: packages/cli
         run: bun run script/build.ts --single --skip-install
+      - name: Check out previously verified 0.9 engine source
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          ref: ${{ env.OPENCHAT_PREVIOUS_REF }}
+          path: previous-engine
+          persist-credentials: false
+      - name: Install previous engine dependencies
+        working-directory: previous-engine
+        run: bun install --frozen-lockfile
+      - name: Compile previous engine from its pinned source
+        working-directory: previous-engine/packages/cli
+        env:
+          OPENCODE_VERSION: 0.0.0-openchat-previous
+        run: bun run script/build.ts --single --skip-install
       - name: Build OpenChat launcher and unsigned installers
         shell: pwsh
         run: |
           $payload = Join-Path $env:RUNNER_TEMP "OpenChatPayload"
           $outputDir = Join-Path $env:RUNNER_TEMP "OpenChatInstaller"
-          New-Item -ItemType Directory -Path $payload, $outputDir | Out-Null
+          $olderPayload = Join-Path $env:RUNNER_TEMP "OpenChatPreviousPayload"
+          New-Item -ItemType Directory -Path $payload, $olderPayload, $outputDir | Out-Null
           Copy-Item packages/cli/dist/cli-windows-x64/bin/opencode.exe "$payload/openchat-engine.exe"
           Copy-Item LICENSE "$payload/"
           $compiler = Join-Path $env:WINDIR "Microsoft.NET/Framework64/v4.0.30319/csc.exe"
@@ -49,10 +70,15 @@ jobs:
           & $compiler /nologo /target:exe /platform:x64 "/out:$launcher" $launcherSource
           if ($LASTEXITCODE -ne 0) { throw "Launcher compilation failed." }
           $iscc = Join-Path ${env:ProgramFiles(x86)} "Inno Setup 6/ISCC.exe"
-          foreach ($version in @("0.9.0", $env:OPENCHAT_PACKAGE_VERSION)) {
-              & $iscc "/DPackageVersion=$version" "/DPayloadDir=$payload" "/O$outputDir" script/windows-installer/OpenChat.iss
-              if ($LASTEXITCODE -ne 0) { throw "Installer compilation failed for $version." }
-          }
+          Copy-Item "$payload/OpenChat.exe", "$payload/LICENSE" $olderPayload
+          Copy-Item previous-engine/packages/cli/dist/cli-windows-x64/bin/opencode.exe "$olderPayload/openchat-engine.exe"
+          $oldHash = (Get-FileHash -Algorithm SHA256 "$olderPayload/openchat-engine.exe").Hash
+          $newHash = (Get-FileHash -Algorithm SHA256 "$payload/openchat-engine.exe").Hash
+          if ($oldHash -eq $newHash) { throw "Expected two distinct engine binaries." }
+          & $iscc "/DPackageVersion=0.9.0" "/DPayloadDir=$olderPayload" "/O$outputDir" script/windows-installer/OpenChat.iss
+          if ($LASTEXITCODE -ne 0) { throw "Previous installer compilation failed." }
+          & $iscc "/DPackageVersion=$env:OPENCHAT_PACKAGE_VERSION" "/DPayloadDir=$payload" "/O$outputDir" script/windows-installer/OpenChat.iss
+          if ($LASTEXITCODE -ne 0) { throw "Current installer compilation failed." }
           "OPENCHAT_OLDER_SETUP=$outputDir/OpenChat-Setup-0.9.0-x64.exe" >> $env:GITHUB_ENV
           "OPENCHAT_CURRENT_SETUP=$outputDir/OpenChat-Setup-$env:OPENCHAT_PACKAGE_VERSION-x64.exe" >> $env:GITHUB_ENV
       - name: Exercise installation, authentication, upgrade, restore and uninstall
