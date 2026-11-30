@@ -91,8 +91,10 @@ export function createComposerModel(adapter: ComposerAdapter, options?: { queue?
   const mode = () => prompt.mode.current()
   const recall = OPENCHAT_ENABLED ? useOpenChatRecall({
     text: () => prompt.current().map((part) => "content" in part ? part.content : "").join(""),
-    scope: () => JSON.stringify([server.key, sdk().directory, adapter.kind === "active-session" ? adapter.session().id : null]),
-    allowed: () => mode() === "normal" && !options?.queue?.editing() && !options?.queue?.undoing(),
+    scope: () => JSON.stringify([server.key, sdk().directory, adapter.kind === "active-session" ? adapter.session().id : null,
+      adapter.controls().model.selection.key()]),
+    allowed: () => mode() === "normal" && !adapter.controls().model.loading && !!adapter.controls().model.selection.current() &&
+      !options?.queue?.editing() && !options?.queue?.undoing(),
   }) : undefined
   const history = createComposerHistory()
 
