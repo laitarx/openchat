@@ -120,6 +120,9 @@ jobs:
       - name: Test real OpenCode MCP registry
         working-directory: packages/core
         run: bun run script/test.ts test/mcp/openchat-documents.test.ts
+      - name: Embedded web UI security and media policy regressions
+        working-directory: packages/cli
+        run: bun run test test/web-ui.test.ts
       - name: Core session, provider transport and automation regressions
         working-directory: packages/core
         run: >
