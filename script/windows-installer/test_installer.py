@@ -1,7 +1,7 @@
 """Exercise installed OpenChat using a disposable account data directory."""
 import base64
 import hashlib
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 import json
 import os
 from pathlib import Path
@@ -117,7 +117,7 @@ class WindowsInstallerTest(unittest.TestCase):
                     route = "/api/session/" + session["id"] + query
                 db = data / "data" / "openchat.db"
                 self.assertTrue(db.is_file())
-                with sqlite3.connect(db) as connection:
+                with closing(sqlite3.connect(db.as_uri() + "?mode=ro", uri=True)) as connection:
                     self.assertEqual(connection.execute("PRAGMA quick_check").fetchall(), [("ok",)])
                 backup = root / "data backup"
                 shutil.copytree(data, backup)
@@ -130,7 +130,7 @@ class WindowsInstallerTest(unittest.TestCase):
                 self.assertEqual(settings.read_bytes(), config)
                 with serve(app, data) as request:
                     self.assertEqual(request(route)["data"]["title"], session["title"])
-                with sqlite3.connect(db) as connection:
+                with closing(sqlite3.connect(db.as_uri() + "?mode=ro", uri=True)) as connection:
                     self.assertEqual(connection.execute("PRAGMA quick_check").fetchall(), [("ok",)])
 
                 data.rename(root / "data before restore")
