@@ -15,3 +15,19 @@ export function appendCandidate(note: string, candidate: string): string | undef
   const next = [note.trim(), entry].filter(Boolean).join("\n\n")
   return next.length <= MAX_NOTE_LENGTH ? next : undefined
 }
+
+/** A note remains plain text; blank lines delimit individually reviewable entries. */
+export function memoryEntries(note: string): string[] {
+  return [...new Set(note.split(/\n\s*\n/).map((part) => part.trim()).filter(Boolean))]
+}
+
+export function removeMemoryEntry(note: string, entry: string): string {
+  return note.split(/\n\s*\n/).map((part) => part.trim()).filter((part) => part && part !== entry).join("\n\n")
+}
+
+/** Refresh a clean draft; never overwrite an unsaved edit on a broadcast update. */
+export function reconcileNoteDraft(draft: { text: string; base: string }, saved: string) {
+  if (saved === draft.base) return draft
+  if (draft.text === draft.base || draft.text === saved) return { text: saved, base: saved }
+  return draft
+}
