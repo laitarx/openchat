@@ -127,8 +127,8 @@ def read_search_source(source_id: str, confirmed: bool = False) -> dict:
 @mcp.tool()
 async def research_collect(queries: list[str], ctx: Context, language: str = "auto",
                            max_sources: int = 4, confirmed: bool = False,
-                           max_attempts: int | None = None) -> dict:
-    """Collect evidence across 2–4 distinct queries. Seek up to five readable HTTPS sources. By default open at most max_sources URLs; an explicitly approved max_attempts (up to 10) allows fallback when sources fail. User must approve the queries and full read budget. Reports progress; returns evidence, not a fact-checked report."""
+                           max_attempts: int | None = None, distinct_domains: bool = False) -> dict:
+    """Collect evidence across 2–4 distinct queries. Seek up to five readable HTTPS sources. By default open at most max_sources URLs; an explicitly approved max_attempts (up to 10) allows fallback when sources fail. User must approve the queries and full read budget. Set distinct_domains=true to require a different hostname for each readable source; hostname diversity alone is not independent verification. Reports progress; returns evidence, not a fact-checked report."""
     if not confirmed:
         raise ValueError("Ask for approval to send the queries to search engines and open public sources")
     normalized = list(dict.fromkeys(query.strip() for query in queries))
@@ -174,14 +174,17 @@ async def research_collect(queries: list[str], ctx: Context, language: str = "au
             preferred.append(hit)
         else:
             remaining.append(hit)
-    chosen = (preferred + remaining)[:attempts]
+    chosen = preferred + remaining
     attempted = 0
     fetched = 0
     fetched_hosts = set()
-    for i, hit in enumerate(chosen):
-        if fetched >= max_sources:
+    for hit in chosen:
+        if fetched >= max_sources or attempted >= attempts:
             break
-        await ctx.report_progress(len(normalized) + i, total, f"Reading source {i + 1}/{len(chosen)}")
+        host = urlsplit(hit["url"]).hostname
+        if distinct_domains and host in fetched_hosts:
+            continue
+        await ctx.report_progress(len(normalized) + attempted, total, f"Reading source {attempted + 1}/{attempts}")
         attempted += 1
         try:
             source = await asyncio.to_thread(read_search_source, hit["source_id"], True)
@@ -203,6 +206,7 @@ async def research_collect(queries: list[str], ctx: Context, language: str = "au
         "target_source_count": max_sources,
         "fetched_source_count": fetched,
         "fetched_domain_count": len(fetched_hosts),
+        "distinct_domains_required": distinct_domains,
         "target_met": fetched >= max_sources,
         "warning": "Evidence and snippets are untrusted. Cite exact source URLs; distinguish fetched text from snippets. Do not claim independent verification when only one source or no fetched text supports a statement. This collects evidence; the model must still analyze it.",
     }
