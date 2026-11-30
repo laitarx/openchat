@@ -1,5 +1,6 @@
 """Exercise installed OpenChat using a disposable account data directory."""
 import base64
+import hashlib
 from contextlib import contextmanager
 import json
 import os
@@ -7,6 +8,7 @@ from pathlib import Path
 import re
 import shutil
 import socket
+import sqlite3
 import subprocess
 import tempfile
 import time
@@ -93,11 +95,14 @@ class WindowsInstallerTest(unittest.TestCase):
             }}), encoding="utf-8")
             config = settings.read_bytes()
             app = app_dir / "OpenChat.exe"
+            engine = app_dir / "openchat-engine.exe"
             query = "?" + urlencode({"location[directory]": str(project)})
 
             setup(previous, f"/DIR={app_dir}", cwd=root)
             try:
                 self.assertTrue(app.is_file())
+                with engine.open("rb") as source:
+                    old_digest = hashlib.file_digest(source, "sha256").hexdigest()
                 with serve(app, data) as request:
                     with self.assertRaises(HTTPError) as denied:
                         request("/api/info", authenticate=False)
@@ -112,13 +117,21 @@ class WindowsInstallerTest(unittest.TestCase):
                     route = "/api/session/" + session["id"] + query
                 db = data / "data" / "openchat.db"
                 self.assertTrue(db.is_file())
+                with sqlite3.connect(db) as connection:
+                    self.assertEqual(connection.execute("PRAGMA quick_check").fetchall(), [("ok",)])
                 backup = root / "data backup"
                 shutil.copytree(data, backup)
 
                 setup(current, f"/DIR={app_dir}", cwd=root)
+                with engine.open("rb") as source:
+                    new_digest = hashlib.file_digest(source, "sha256").hexdigest()
+                if os.environ.get("OPENCHAT_REQUIRE_DIFFERENT_ENGINE") == "1":
+                    self.assertNotEqual(old_digest, new_digest, "Upgrade did not replace the engine")
                 self.assertEqual(settings.read_bytes(), config)
                 with serve(app, data) as request:
                     self.assertEqual(request(route)["data"]["title"], session["title"])
+                with sqlite3.connect(db) as connection:
+                    self.assertEqual(connection.execute("PRAGMA quick_check").fetchall(), [("ok",)])
 
                 data.rename(root / "data before restore")
                 shutil.copytree(backup, data)
