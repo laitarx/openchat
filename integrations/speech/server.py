@@ -1,5 +1,6 @@
 """Opt-in offline speech transcription with the existing Faster-Whisper engine."""
 from __future__ import annotations
+from array import array
 import base64
 import io
 import math
@@ -59,6 +60,61 @@ def checked_audio(name: str):
     return data, duration
 
 
+def audio_quality(data: bytes) -> dict:
+    """Inspect decoded PCM locally. Heuristic signal checks, not speech detection or a WER estimate."""
+    with wave.open(io.BytesIO(data), "rb") as source:
+        channels, rate, frames = source.getnchannels(), source.getframerate(), source.getnframes()
+        samples = array("h", source.readframes(frames))
+    if sys.byteorder != "little":
+        samples.byteswap()
+    peak = 0
+    energy = 0
+    clipped = 0
+    active = 0
+    blocks = 0
+    block_energy = 0
+    block_frames = 0
+    window = max(1, rate // 50)
+    for i in range(0, len(samples), channels):
+        # Match Whisper's mono downmix, including potential stereo cancellation.
+        value = sum(samples[i:i + channels]) / channels
+        peak = max(peak, abs(value))
+        energy += value * value
+        clipped += int(abs(value) >= 32700)
+        block_energy += value * value
+        block_frames += 1
+        if block_frames == window or i + channels == len(samples):
+            blocks += 1
+            active += int(block_energy / block_frames >= (32768 * 0.01) ** 2)
+            block_frames = 0
+            block_energy = 0
+    def db(value):
+        return round(20 * math.log10(max(value / 32768, 1e-6)), 1)
+    rms = math.sqrt(energy / frames)
+    fraction = active / blocks
+    clipped_fraction = clipped / frames
+    flags = []
+    if peak == 0:
+        flags.append("silent")
+    elif db(rms) < -40 or fraction < 0.05:
+        flags.append("quiet_or_sparse_signal")
+    if clipped_fraction >= 0.01:
+        flags.append("clipped")
+    return {"sample_rate_hz": rate, "channels": channels, "duration_seconds": round(frames / rate, 2),
+            "peak_dbfs": db(peak), "rms_dbfs": db(rms), "active_signal_fraction": round(fraction, 4),
+            "clipped_fraction": round(clipped_fraction, 4), "flags": flags,
+            "note": "Signal-level heuristics only; cannot distinguish intelligible speech from noise."}
+
+
+@mcp.tool()
+def inspect_audio(name: str, confirmed: bool = False) -> dict:
+    """With explicit approval, inspect the local WAV signal without loading a model or returning audio bytes."""
+    if not confirmed:
+        raise ValueError("Ask the user to approve local audio inspection first")
+    data, _ = checked_audio(name)
+    return {"file": name, **audio_quality(data)}
+
+
 def get_model():
     global _model
     if _model is not None:
@@ -115,18 +171,26 @@ def list_audio() -> list[dict]:
 
 
 @mcp.tool()
-def transcribe_audio(name: str, language: str = "auto", confirmed: bool = False) -> dict:
+def transcribe_audio(name: str, language: str = "auto", confirmed: bool = False, mode: str = "standard") -> dict:
     """Transcribe a user-approved local WAV file with Faster-Whisper. Supports Arabic and other model languages. Tool output may be sent to the selected LLM; ask permission before calling."""
     if not confirmed:
         raise ValueError("Ask the user to approve transcription and use of the transcript as tool output first")
     if language != "auto" and not re.fullmatch(r"[a-z]{2}", language):
         raise ValueError("Use auto or a two-letter language code, e.g. ar or en")
+    if mode not in {"standard", "careful", "unfiltered"}:
+        raise ValueError("Choose standard, careful or unfiltered transcription")
     if not LOCK.acquire(blocking=False):
         raise RuntimeError("A transcription is already running")
     try:
         data, duration = checked_audio(name)
+        quality = audio_quality(data)
+        if "silent" in quality["flags"]:
+            return {"file": name, "duration_seconds": round(duration, 2), "language": language,
+                    "text": "", "segments": [], "truncated": False, "mode": mode, "audio_quality": quality,
+                    "warning": "Silent audio; no model inference was attempted. Check the microphone and record again."}
         segments, info = get_model().transcribe(io.BytesIO(data), language=None if language == "auto" else language,
-                                                task="transcribe", beam_size=3, vad_filter=True,
+                                                task="transcribe", beam_size=3 if mode == "standard" else 5,
+                                                vad_filter=mode != "unfiltered",
                                                 condition_on_previous_text=False)
         output = []
         chars = 0
@@ -145,7 +209,8 @@ def transcribe_audio(name: str, language: str = "auto", confirmed: bool = False)
             chars += len(value) + 1
         return {"file": name, "duration_seconds": round(duration, 2), "language": info.language,
                 "text": " ".join(item["text"] for item in output), "segments": output,
-                "truncated": truncated, "warning": "Machine transcription may contain errors; review before relying on it."}
+                "truncated": truncated, "mode": mode, "audio_quality": quality,
+                "warning": "Machine transcription may contain errors; review before relying on it."}
     finally:
         LOCK.release()
 
