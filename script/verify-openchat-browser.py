@@ -3,6 +3,7 @@ import base64
 import importlib.util
 import os
 from pathlib import Path
+import re
 import shutil
 import socket
 import subprocess
@@ -44,7 +45,8 @@ def main():
                 while server.poll() is None and time.monotonic() < deadline:
                     try:
                         with opener.open(origin, timeout=2) as response:
-                            if b'id="root"' in response.read():
+                            shell = response.read()
+                            if b'id="root"' in shell:
                                 break
                     except (URLError, TimeoutError):
                         pass
@@ -52,6 +54,15 @@ def main():
                 else:
                     raise RuntimeError("OpenChat engine did not serve the built application:\n"
                                        + (root / "server.log").read_text(errors="replace")[-3000:])
+                entry = re.search(rb'<script[^>]+src="(/_assets/[^"]+\.js)"', shell)
+                if not entry:
+                    raise RuntimeError("The served application is missing its JavaScript entry point.")
+                with opener.open(origin + entry[1].decode("ascii"), timeout=5) as asset:
+                    content_type = asset.headers.get_content_type()
+                    if content_type not in {"application/javascript", "text/javascript"}:
+                        raise RuntimeError(f"Application entry point returned {content_type} instead of JavaScript.")
+                    if asset.read(1) == b"":
+                        raise RuntimeError("Application entry point returned an empty response.")
                 test_environment = {
                     **os.environ,
                     "PLAYWRIGHT_BASE_URL": origin,
