@@ -189,4 +189,10 @@ def speak_local(text: str, language: str = "ar", confirmed: bool = False) -> lis
 
 
 if __name__ == "__main__":
+    if sys.platform == "win32" and os.environ.get("OPENCHAT_WHISPER_DEVICE") == "cuda" and os.environ.get("OPENCHAT_WHISPER_MODEL"):
+        # NumPy's native import can stall after the Windows MCP stdio workers start.
+        try:
+            import numpy  # noqa: F401
+        except ImportError:
+            pass  # Leave missing transcription dependencies to the tool's normal error handling.
     mcp.run(transport="stdio")
