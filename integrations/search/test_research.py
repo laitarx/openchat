@@ -1,3 +1,5 @@
+import asyncio
+import threading
 import unittest
 from unittest.mock import patch
 import server
@@ -82,6 +84,67 @@ class ResearchTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(data["source_attempt_budget"], 2)
         self.assertEqual(data["evidence"][0]["matched_queries"], ["a", "b"])
         self.assertTrue(data["target_met"])
+
+
+    async def test_strict_domain_target_reports_partial_without_reusing_successful_host(self):
+        progress = Progress()
+        hits = {"results": [hit("https://example.org/a", "a"), hit("https://example.org/b", "b")]}
+        with patch.object(server, "search_web", return_value=hits), patch.object(
+            server, "read_search_source", return_value={"status": "fetched_text", "text": "content"}
+        ) as read:
+            data = await server.research_collect(["a", "b"], progress, max_sources=2, confirmed=True,
+                                                 max_attempts=4, distinct_domains=True)
+        self.assertEqual(read.call_count, 1)
+        self.assertEqual(data["fetched_source_count"], 1)
+        self.assertEqual(data["fetched_domain_count"], 1)
+        self.assertTrue(data["distinct_domains_required"])
+        self.assertFalse(data["target_met"])
+        self.assertEqual(progress.events[-1][:2], (6, 6))
+
+    async def test_strict_domain_target_can_retry_failed_host(self):
+        progress = Progress()
+        hits = {"results": [hit("https://example.org/a", "a"), hit("https://example.org/b", "b"),
+                            hit("https://example.net/c", "c")]}
+        with patch.object(server, "search_web", return_value=hits), patch.object(
+            server, "read_search_source", side_effect=[RuntimeError("blocked"),
+                {"status": "fetched_text", "text": "net"}, {"status": "fetched_text", "text": "org"}]
+        ) as read:
+            data = await server.research_collect(["a", "b"], progress, max_sources=2, confirmed=True,
+                                                 max_attempts=3, distinct_domains=True)
+        self.assertEqual([call.args[0] for call in read.call_args_list], ["a", "c", "b"])
+        self.assertEqual(data["fetched_domain_count"], 2)
+        self.assertTrue(data["target_met"])
+
+    async def test_cancellation_during_search_stops_subsequent_stages(self):
+        progress = Progress()
+        started = asyncio.Event()
+        finished = asyncio.Event()
+        release = threading.Event()
+        loop = asyncio.get_running_loop()
+
+        def blocked_search(*args, **kwargs):
+            loop.call_soon_threadsafe(started.set)
+            try:
+                release.wait(5)
+                return {"results": [hit("https://example.org/a", "a")]}
+            finally:
+                loop.call_soon_threadsafe(finished.set)
+
+        with patch.object(server, "search_web", side_effect=blocked_search) as search, patch.object(
+            server, "read_search_source"
+        ) as read:
+            task = asyncio.create_task(server.research_collect(["a", "b"], progress, confirmed=True))
+            try:
+                await asyncio.wait_for(started.wait(), 3)
+                task.cancel()
+                with self.assertRaises(asyncio.CancelledError):
+                    await asyncio.wait_for(task, 3)
+            finally:
+                release.set()
+                await asyncio.wait_for(finished.wait(), 3)
+            self.assertEqual(search.call_count, 1)
+            read.assert_not_called()
+            self.assertEqual(len(progress.events), 1)
 
 
 if __name__ == "__main__":
