@@ -59,3 +59,10 @@ Commit `01add639adf8c269a6040f1afda563879ffb3091`: [live Ollama job](https://git
 - Windows x64 installer exercised install/auth, backup/restore, same-engine manual upgrade and uninstall. Unsigned, no automatic updates or different-engine database migration verified; full distribution scenario not yet awarded.
 - Subsequent changes add opt-in strict research hostname diversity, coroutine/MCP cancellation regression tests, memory paragraph review/removal, same-origin BroadcastChannel synchronization and conflict protection. These are implementation changes, not extra verified points until tests pass. Cross-device synchronization and automatic memory remain open.
 - Next physical acceptance: configured ComfyUI image, edit and video workflow with preview/download; actual microphone and local voices; CUDA dependencies and Arabic transcription quality; real local-model memory use. Do not use paid credentials or expose local services publicly.
+
+
+### Contextual recall and upgrade follow-up
+
+The eight executed jobs in [preview run 46389184511](https://github.com/laitarx/openchat/actions/runs/46389184511) passed after the prior integration and memory/research changes. Windows portable and live Ollama jobs were skipped on that PR run. No additional full-scenario points are awarded on that basis alone; the conservative verified floor remains **20/100**.
+
+The subsequent implementation adds one-shot consent for automatically matched personal memory on the next normal send, route-independent same-origin note synchronization, a separate-engine Windows upgrade CI scenario, and a fail-closed signed release staging utility. Their latest CI is pending. The remaining memory scenario still requires real model evidence, broader automatic capture/temporary-chat behavior and conflict verification; the installer scenario still requires a functioning signed release and update path. No release approval or 100% parity claim.
