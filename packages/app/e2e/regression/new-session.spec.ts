@@ -1761,6 +1761,42 @@ test("OpenChat: opt-in memory suggestions insert only the selected relevant para
   expect(prompts).toHaveLength(0)
 })
 
+test("OpenChat: contextual recall requires exact one-shot approval and sends only matching memory", async ({ page }) => {
+  const prompts: string[] = []
+  const view = await openDraft(page, {
+    name: "OpenChatRecall",
+    seed: { locale: "en" },
+    onPrompt: (prompt) => void prompts.push(prompt.body.text),
+  })
+  await page.getByText("Memory & project instructions", { exact: true }).click()
+  const personal = page.getByRole("group", { name: "Personal memory", exact: true })
+  await personal.getByRole("textbox", { name: "Personal memory", exact: true }).fill("Python projects use pytest.\n\nMy palette is purple.")
+  await personal.getByRole("button", { name: "Save locally", exact: true }).click()
+  await personal.getByRole("checkbox", { name: "Suggest relevant saved paragraphs locally" }).check()
+  await view.editor.fill("Help with Python tests")
+  const recall = page.getByRole("region", { name: "Use these saved memories on the next send", exact: true })
+  const approve = recall.getByRole("checkbox")
+  await expect(recall).toContainText("Python projects use pytest.")
+  await expect(recall).not.toContainText("My palette is purple.")
+  await expect(approve).not.toBeChecked()
+  await approve.check()
+  await view.editor.fill("Explain Python tests")
+  await expect(approve).not.toBeChecked()
+  await approve.check()
+  await expect(view.editor).toHaveText("Explain Python tests")
+  await submit(page).click()
+  await expect.poll(() => prompts.length).toBe(1)
+  expect(prompts[0]).toContain("Explain Python tests")
+  expect(prompts[0]).toContain("Python projects use pytest.")
+  expect(prompts[0]).not.toContain("My palette is purple.")
+  await expect(view.editor).toBeEditable()
+  await view.editor.fill("More Python tests")
+  await expect(approve).not.toBeChecked()
+  await submit(page).click()
+  await expect.poll(() => prompts.length).toBe(2)
+  expect(prompts[1]).toBe("More Python tests")
+})
+
 test("OpenChat: restore a note backup as an unsaved preview, not a model request", async ({ page }) => {
   const prompts: unknown[] = []
   const view = await openDraft(page, { name: "OpenChatBackup", seed: { locale: "en" }, onPrompt: (prompt) => void prompts.push(prompt) })
