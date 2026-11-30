@@ -1887,10 +1887,15 @@ test("OpenChat live browser: contextual memory across two views reaches a local 
   test.skip(!liveProject || !liveAuth || !localModel, "requires the real OpenChat server and loopback model")
   if (!liveProject || !liveAuth || !localModel) return
 
+  const modelName = "SmolLM2 field fixture"
+  const modelKey = { providerID: "openchat-field", modelID: "smollm2" }
+  const storage = {
+    "opencode.global.dat:model": { user: [{ ...modelKey, visibility: "show" }], recent: [modelKey], variant: {} },
+  }
   const other = await context.newPage()
   const drafts = ["draft_memory_primary", "draft_memory_secondary"]
   for (const [index, view] of [page, other].entries()) {
-    await seed(view, { locale: "en", tabs: drafts.map((draft) => ({ draft, directory: liveProject })) })
+    await seed(view, { locale: "en", storage, tabs: drafts.map((draft) => ({ draft, directory: liveProject })) })
     await view.goto(draftHref(drafts[index]) + "&auth_token=" + encodeURIComponent(liveAuth))
     await view.getByText("Memory & project instructions", { exact: true }).click()
   }
@@ -1922,14 +1927,21 @@ test("OpenChat live browser: contextual memory across two views reaches a local 
   const catalog: ModelListOutput = await list.json()
   expect(catalog.data).toContainEqual(expect.objectContaining({ providerID: "openchat-field", id: "smollm2" }))
   const modelControl = page.locator('[data-action="composer-model"]')
-  if (!(await modelControl.textContent())?.includes("SmolLM2 field fixture")) {
-    await modelControl.click()
-    const modelSearch = page.getByPlaceholder("Search models", { exact: true })
-    await modelSearch.fill("SmolLM2 field fixture")
-    await modelSearch.press("ArrowDown")
-    await modelSearch.press("Enter")
+  const allModels = page.getByRole("button", { name: "All available models", exact: true })
+  try {
+    await expect(modelControl.or(allModels).first()).toBeVisible({ timeout: 10_000 })
+    if (!(await modelControl.isVisible()) || !(await modelControl.textContent())?.includes(modelName)) {
+      await (await modelControl.isVisible() ? modelControl : allModels).click()
+      const modelSearch = page.getByPlaceholder("Search models", { exact: true })
+      await modelSearch.fill(modelName)
+      await modelSearch.press("ArrowDown")
+      await modelSearch.press("Enter")
+    }
+    await expect(modelControl).toContainText(modelName)
+  } catch (error) {
+    console.error((await page.locator("body").ariaSnapshot()).slice(0, 6000))
+    throw error
   }
-  await expect(modelControl).toContainText("SmolLM2 field fixture")
   const editor = page.locator('[data-component="composer-editor"]')
   const question = "What is the favorite color for project Cedar? Answer in one word."
   await editor.fill(question)
