@@ -54,7 +54,7 @@ def config_for(root: Path, selected: list[str], *, comfy_port: int, search_port:
             "command": [str(interpreter), str(script)],
             "environment": environments[name],
             "disabled": not enable,
-            **({"codemode": False} if name == "documents" else {}),
+            **({"codemode": False} if name in ("documents", "speech") else {}),
         }
     return {"mcp": {"servers": servers}}
 
