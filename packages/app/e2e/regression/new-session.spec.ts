@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test"
-import type { OpenCodeEvent, SessionMessageInfo, SessionMessagesResponse, WorktreeDirectory } from "@opencode/client/promise"
+import type { ModelListOutput, OpenCodeEvent, SessionMessageInfo, SessionMessagesResponse, WorktreeDirectory } from "@opencode/client/promise"
 import { timelinePresets } from "@opencode/session-ui/timeline/detail"
 import { draftHref, expectPath, holdRoute, NO_PROVIDER, project, provider, seed, sessionHref, T0 } from "../utils/app"
 import { mockOpenCodeServer } from "../utils/mock-server"
@@ -1914,6 +1914,22 @@ test("OpenChat live browser: contextual memory across two views reaches a local 
   await expect(firstNote).toHaveValue(approved + "\n\n" + unrelated)
   await personal.getByRole("checkbox", { name: "Suggest relevant saved paragraphs locally" }).check()
 
+  const list = await request.get("/api/model", {
+    headers: { Authorization: "Basic " + liveAuth },
+    params: { "location[directory]": liveProject },
+  })
+  expect(list.ok()).toBe(true)
+  const catalog: ModelListOutput = await list.json()
+  expect(catalog.data).toContainEqual(expect.objectContaining({ providerID: "openchat-field", id: "smollm2" }))
+  const modelControl = page.locator('[data-action="composer-model"]')
+  if (!(await modelControl.textContent())?.includes("SmolLM2 field fixture")) {
+    await modelControl.click()
+    const modelSearch = page.getByPlaceholder("Search models", { exact: true })
+    await modelSearch.fill("SmolLM2 field fixture")
+    await modelSearch.press("ArrowDown")
+    await modelSearch.press("Enter")
+  }
+  await expect(modelControl).toContainText("SmolLM2 field fixture")
   const editor = page.locator('[data-component="composer-editor"]')
   const question = "What is the favorite color for project Cedar? Answer in one word."
   await editor.fill(question)
@@ -1923,7 +1939,6 @@ test("OpenChat live browser: contextual memory across two views reaches a local 
   await expect(recall).not.toContainText(unrelated)
   await expect(include).not.toBeChecked()
   await include.check()
-  await expect(page.locator('[data-action="composer-model"]')).toContainText("SmolLM2 field fixture")
   const sent = page.waitForRequest(req => req.method() === "POST" && /\/api\/session\/[^/]+\/prompt$/.test(new URL(req.url()).pathname))
   await submit(page).click()
   const outgoing = await sent
@@ -1936,7 +1951,7 @@ test("OpenChat live browser: contextual memory across two views reaches a local 
     const response = await request.get(messages.href, { headers: { Authorization: "Basic " + liveAuth } })
     expect(response.ok()).toBe(true)
     const history: SessionMessagesResponse = await response.json()
-    const reply = history.data.find(item => item.type === "assistant" && item.time.completed &&
+    const reply = history.data.filter(item => item.type === "assistant").find(item => item.time.completed &&
       item.model.providerID === "openchat-field" && item.model.id === "smollm2")
     return reply?.content.flatMap(part => part.type === "text" ? [part.text] : []).join("")
   }, { timeout: 20_000 }).toMatch(/\bblue\b/i)
