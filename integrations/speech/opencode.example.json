@@ -13,6 +13,7 @@
           "OPENCHAT_WHISPER_MODEL": "C:/Models/faster-whisper-small",
           "OPENCHAT_WHISPER_DEVICE": "cpu"
         },
+        "codemode": false,
         "disabled": true
       }
     }
