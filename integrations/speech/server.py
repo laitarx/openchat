@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 import wave
@@ -72,6 +73,22 @@ def get_model():
     device = os.environ.get("OPENCHAT_WHISPER_DEVICE", "cpu")
     if device not in {"cpu", "cuda"}:
         raise ValueError("Speech device must be cpu or cuda")
+    cuda_dll_dir = os.environ.get("OPENCHAT_WHISPER_CUDA_DLL_DIR")
+    if device == "cuda" and sys.platform == "win32" and cuda_dll_dir:
+        from ctypes import WinDLL
+
+        dll_dir = Path(cuda_dll_dir).expanduser()
+        if not dll_dir.is_absolute() or not dll_dir.is_dir():
+            raise ValueError("OPENCHAT_WHISPER_CUDA_DLL_DIR must be an existing absolute Windows directory")
+        libraries = [dll_dir / name for name in ("cublasLt64_12.dll", "cublas64_12.dll")]
+        if not all(dll.is_file() for dll in libraries):
+            raise ValueError("The configured CUDA directory must contain the two cuBLAS CUDA 12 DLLs")
+        # CTranslate2 loads cuBLAS by name later. Preload the configured files in dependency order.
+        try:
+            for dll in libraries:
+                WinDLL(str(dll))
+        except OSError as exc:
+            raise RuntimeError("Could not load CUDA 12 cuBLAS from the configured directory") from exc
     # No fallback to Hugging Face downloads, and no model ID from tool input.
     os.environ["HF_HUB_OFFLINE"] = "1"
     from faster_whisper import WhisperModel
