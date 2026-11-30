@@ -140,7 +140,7 @@ def speak_local(text: str, language: str = "ar", confirmed: bool = False) -> lis
         raise ValueError("Ask the user to approve local speech synthesis first")
     if language not in ("ar", "en"):
         raise ValueError("Choose ar or en")
-    if not text.strip() or len(text) > 1200 or "\\x00" in text:
+    if not text.strip() or len(text) > 1200 or "\x00" in text:
         raise ValueError("Choose nonempty text of at most 1200 characters")
     binary = shutil.which("espeak-ng")
     if not binary:
