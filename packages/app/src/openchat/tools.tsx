@@ -5,6 +5,7 @@ import { useData } from "@/runtime/server/current"
 import { DialogMcp } from "@/providers/connect/mcp-dialog"
 import { OpenChatRecordAudio } from "./record-audio"
 import { OpenChatPluginDirectory } from "./plugin-directory"
+import { OpenChatSkillAuthor } from "./skill-author"
 
 const catalog = [
   { name: "openchat_documents", aliases: ["documents"], en: "Documents & data", ar: "المستندات والبيانات" },
@@ -67,6 +68,7 @@ export function OpenChatTools(props: { directory: () => string | undefined }) {
       <section aria-label={labels().title} class="mt-3 flex flex-col gap-3">
         <p class="text-xs leading-5 text-v2-text-text-muted">{labels().help}</p>
         <div><button type="button" class={button} onClick={() => void dialog.push(() => <OpenChatRecordAudio />)}>{language.locale() === "ar" ? "تسجيل الصوت محليًا" : "Record audio locally"}</button></div>
+        <OpenChatSkillAuthor />
         <OpenChatPluginDirectory directory={props.directory} onAdded={() => { const directory = props.directory(); if (directory) refresh(directory) }} />
         <Show when={props.directory()} fallback={<p class="text-xs">{labels().noWorkspace}</p>}>
           <div class="flex flex-wrap gap-2">
