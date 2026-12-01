@@ -12,6 +12,9 @@ test("OpenChat: record microphone audio locally and download real PCM WAV", asyn
   await page.getByText("Tools & integrations", { exact: true }).click()
   await page.getByRole("button", { name: "Record audio locally", exact: true }).click()
   const dialog = page.getByRole("dialog", { name: "Record audio locally" })
+  const input = dialog.getByRole("combobox", { name: "Microphone input" })
+  await expect(input).toBeVisible()
+  await expect.poll(() => input.getByRole("option").count()).toBeGreaterThan(1)
   await dialog.getByRole("button", { name: "Start microphone" }).click()
   await expect(dialog.getByRole("status")).toContainText("Recording (maximum 60 seconds)")
   // Wait for a real recorded chunk from Chromium's synthetic microphone.

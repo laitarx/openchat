@@ -21,6 +21,6 @@ Replay the exact downloaded WAV, confirm the selected physical microphone rather
 
 ### Windows field measurements
 
-Record one short statement per clip. Check that the app has started recording before speaking and confirm the physical input by name. Replay the downloaded WAV before comparing transcripts. Report the word edit distance and the total number of words in the references.
+Record one short statement per clip. If the browser already has microphone permission, choose the physical input by name before starting a recording. For a new browser profile, check the recorded input name after the first grant. Wait for the recording indicator before speaking. Replay the downloaded WAV before comparing transcripts. Report the word edit distance and the total number of words in the references.
 
 On a Windows field machine with `LCS_USB_AUDIO` and an RTX 3060 Ti, three clips of 6.48–6.60 seconds were captured in OpenChat and transcribed through the local CUDA MCP bridge with `large-v3`. Each mode had 3 word errors over 29 reference words after removing diacritics and normalizing alef variants (10.3% WER). Warm median times were 0.656 s for `standard`, 0.674 s for `careful`, and 0.666 s for `unfiltered`. A lower VAD threshold, a generic Arabic prompt, and 90 Hz high-pass filtering gave the same result on these clips. Keep `standard` as the first attempt for similar recordings. The recordings and verbatim transcripts are stored on the field machine.

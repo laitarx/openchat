@@ -1,4 +1,4 @@
-import { createSignal, For, onCleanup, Show } from "solid-js"
+import { createSignal, For, onCleanup, onMount, Show } from "solid-js"
 import { Dialog, DialogBody, DialogHeader, DialogTitle } from "@opencode/ui/dialog"
 import { useLanguage } from "@/runtime/i18n/language"
 import { usePlatform } from "@/runtime/platform/platform"
@@ -25,6 +25,19 @@ export function OpenChatRecordAudio() {
   let recorder: MediaRecorder | undefined
   let timer: ReturnType<typeof setTimeout> | undefined
   let disposed = false
+
+  function refreshDevices() {
+    const media = navigator.mediaDevices
+    if (!media?.enumerateDevices) return
+    const attempt = generation
+    void media.enumerateDevices().then((items) => {
+      if (disposed || attempt !== generation) return
+      setDevices(items.filter((item) => item.kind === "audioinput" && !!item.deviceId))
+    }).catch(() => undefined)
+  }
+
+  // Enumerating an already-authorized microphone does not open a recording stream.
+  onMount(refreshDevices)
 
   function release() {
     clearTimeout(timer)
@@ -67,10 +80,8 @@ export function OpenChatRecordAudio() {
       if (!current()) { acquired.getTracks().forEach((track) => track.stop()); return }
       stream = acquired
       setUsedDevice(acquired.getAudioTracks()[0]?.label || copy().defaultInput)
-      // Device names become available only after microphone permission; do not request access merely to enumerate.
-      void navigator.mediaDevices.enumerateDevices().then((items) => {
-        if (current()) setDevices(items.filter((item) => item.kind === "audioinput" && !!item.deviceId))
-      }).catch(() => undefined)
+      // Refresh labels after the browser grants access for this recording.
+      refreshDevices()
       const active = new MediaRecorder(acquired)
       recorder = active
       const chunks: Blob[] = []
