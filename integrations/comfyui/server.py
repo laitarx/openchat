@@ -2,6 +2,7 @@
 import io
 import base64
 import json
+import math
 import os
 import re
 from pathlib import Path
@@ -77,6 +78,22 @@ def comfy_workflows() -> list[str]:
 
 
 @mcp.tool()
+def comfy_workflow_info(workflow: str) -> dict:
+    """Inspect prompt node IDs and adjustable denoise values in a reviewed workflow, without exposing the full graph."""
+    graph = load_workflow(workflow)
+    text_nodes = []
+    samplers = []
+    for node_id, node in graph.items():
+        inputs = node["inputs"]
+        if node["class_type"] == "CLIPTextEncode" and isinstance(inputs.get("text"), str):
+            text_nodes.append(node_id)
+        value = inputs.get("denoise")
+        if node["class_type"] == "KSampler" and type(value) in (int, float) and math.isfinite(value) and 0 <= value <= 1:
+            samplers.append({"node_id": node_id, "denoise": value})
+    return {"workflow": workflow, "text_nodes": text_nodes[:100], "samplers": samplers[:100]}
+
+
+@mcp.tool()
 def comfy_status() -> dict:
     """Read local ComfyUI queue status, without changing anything."""
     info = request("/prompt")
@@ -84,8 +101,9 @@ def comfy_status() -> dict:
 
 
 @mcp.tool()
-def comfy_submit(workflow: str, text_node: str, prompt: str, confirmed: bool = False) -> dict:
-    """Queue a trusted API workflow with a new text prompt. Ask the user before each GPU job; confirmed must reflect explicit user approval. Never submit unknown workflows."""
+def comfy_submit(workflow: str, text_node: str, prompt: str, confirmed: bool = False,
+                 sampler_node: str | None = None, denoise: float | None = None) -> dict:
+    """Queue a trusted API workflow with a new text prompt. Optionally set denoise (0–1) on one existing KSampler, only if the user approves the change. Use lower denoise for preserving the source image; results vary. Ask before each GPU job. Never submit unknown workflows."""
     if not confirmed:
         raise ValueError("Explicit user approval is required before queuing a GPU job")
     if not prompt.strip() or len(prompt) > 12000:
@@ -95,6 +113,14 @@ def comfy_submit(workflow: str, text_node: str, prompt: str, confirmed: bool = F
     if not node or node.get("class_type") != "CLIPTextEncode" or not isinstance(node["inputs"].get("text"), str):
         raise ValueError("Select an existing CLIPTextEncode node with a text input")
     node["inputs"]["text"] = prompt
+    if sampler_node is not None or denoise is not None:
+        if not sampler_node or type(denoise) not in (int, float) or not math.isfinite(denoise) or not 0 <= denoise <= 1:
+            raise ValueError("Choose both an existing KSampler and a finite denoise value from 0 to 1")
+        sampler = graph.get(sampler_node)
+        original = sampler["inputs"].get("denoise") if sampler and sampler["class_type"] == "KSampler" else None
+        if type(original) not in (int, float) or not math.isfinite(original) or not 0 <= original <= 1:
+            raise ValueError("Choose an existing KSampler with a numeric denoise input")
+        sampler["inputs"]["denoise"] = denoise
     result = request("/prompt", {"prompt": graph})
     prompt_id = result.get("prompt_id")
     if isinstance(prompt_id, str) and re.fullmatch(r"[a-zA-Z0-9_-]{1,80}", prompt_id):
@@ -109,10 +135,30 @@ def comfy_result(prompt_id: str) -> dict:
     """Read the status and output metadata for a submitted ComfyUI prompt. Does not download files."""
     if not re.fullmatch(r"[a-zA-Z0-9_-]{1,80}", prompt_id):
         raise ValueError("Invalid prompt ID")
+    if prompt_id not in JOBS:
+        raise ValueError("Only jobs submitted through this running bridge can be inspected")
     record = request("/history/" + prompt_id).get(prompt_id)
     if not isinstance(record, dict):
         return {"state": "not_in_history"}
     return {"status": record.get("status"), "outputs": record.get("outputs", {})}
+
+
+@mcp.tool()
+def comfy_cancel_queued(prompt_id: str, confirmed: bool = False) -> dict:
+    """With approval, request removal of one owned pending job. Never interrupt the GPU's active job or clear the whole queue."""
+    if not confirmed:
+        raise ValueError("Explicit approval is required before cancelling a queued job")
+    if prompt_id not in JOBS:
+        raise ValueError("Only jobs submitted through this running bridge can be cancelled")
+    queue = request("/queue")
+    pending = queue.get("queue_pending")
+    if not isinstance(pending, list):
+        raise ValueError("Unexpected local queue response")
+    if not any(isinstance(item, list) and len(item) > 1 and item[1] == prompt_id for item in pending):
+        return {"prompt_id": prompt_id, "state": "not_pending"}
+    request("/queue", {"delete": [prompt_id]})
+    # A race with a running job is possible; this is a request, not a guarantee of cancellation.
+    return {"prompt_id": prompt_id, "state": "removal_requested"}
 
 
 def media_entry(prompt_id: str, node_id: str, index: int, kind: str) -> dict:
