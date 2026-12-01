@@ -1,0 +1,55 @@
+# OpenChat — application feature gap register (2026-12-01)
+
+Source: user-supplied Arabic "الدليل الشامل لميزات تطبيق ChatGPT والبدائل مفتوحة المصدر(1).xml". Parsed all 30 numbered feature tables: 382 listed requirements, including overlaps. The document is a proposed scope and lists suggested open-source components, not proof they are installed, tested, licensed for redistribution, or equivalent. This is a section-level gap register, NOT a claim of individual verification of all 382 rows.
+
+Product rule: preserve OpenCode as the application/agent runtime. Do not implement or train foundation models, benchmark media quality, or create a parallel runtime just to imitate a competitor. User chooses connected OpenCode/local/cloud models and external engines; use official maintained integrations where suitable. No unauthorized account access, invisible provider switching, hidden charges or permission bypasses. Desktop individual workflows first; enterprise, hosted compute, specialist data feeds and additional OS clients are distinct tracks.
+
+## Coverage matrix
+
+| Guide section | Rows | Existing implementation/evidence | Remaining application work |
+|---|---:|---|---|
+| 1. Conversations and UX | 20 | Native session/history/search/stream/stop and chat-first RTL, light/dark, draft suggestions, Windows preview | Audit edit/regenerate/fork/pin/share; genuine temporary chat, mobile client and device sync; saved prompt library |
+| 2. Models/providers | 12 | Native provider catalog, picker, variants, actual Ollama, user-specified task preferences and draft preparation (15 tasks, CI pending) | Explicit automatic routing on chosen task, per-media engine choices, comparisons, budget caps, optional user-approved fallback; verify request routing |
+| 3. Memory | 11 | Local notes, project scope, relevance and explicit one-shot recall, conflict/delete, JSON restore; plain-text import added | Semantic/history retrieval, controlled auto capture, updating contradictory facts, temporary privacy, shared memory policy |
+| 4. Projects | 10 | Native workspace directory/project and session tabs, instructions, profiles | Shared project files, task dashboards, collaboration, per-user and project rights |
+| 5. Research | 12 | SearXNG, bounded HTTPS reader, multi-query sources, progress and cancellation regression | Research report UI, independent live sources, image/news/video services, scheduled monitoring integration |
+| 6. Browser | 15 | Actual Playwright MCP, isolated profile, approved navigation, native tool output | Embedded live view, consented user profile/session, screenshots/download UX, task resume, optional hosted browser |
+| 7. Computer | 17 | Native shell/files; experimental region-limited Windows device MCP with mock consent checks | Actual GUI acceptance, accessible window elements, Unicode typing, permitted app/settings workflows, user-visible stop/status; remote/hosted compute separate |
+| 8. Files and documents | 22 | Read/write Office/PDF/text/CSV, OCR, conversation file library and downloads | Existing-file visual edits, page citations, search across projects, archive tools, durable cross-chat library, authorized Drive/OneDrive/Dropbox |
+| 9. Data/code execution | 12 | CSV/XLSX analysis, approved Python container, native terminal, charts/calculator | Stateful sandbox/workspace, safe artifact file exchange, data cleaning/DB UX, extra runtimes with isolation |
+| 10. Interactive answers | 13 | Validated chart/calculator/form/quiz/writing cards; native code display | Flashcards, simulation, maps, result cards, vetted MCP Apps, secure HTML/React preview rather than arbitrary execution |
+| 11. Voice | 12 | Real mic/PCM, local Whisper and TTS, playback/stop, field test | Integrated dictation, turn-taking, interruption, live conversation transport, opt-in camera/screen streaming and voice choices |
+| 12. Media | 12 | Actual ComfyUI image/edit/video round-trip, media library, model-independent bridge | Direct engine selection/controls, masks, resize/background/conversion workflows, gallery beyond conversation and camera UX; no model-quality gate |
+| 13. Plugins | 12 | Native MCP, skills/plugins lists, 21-entry directory, custom HTTPS and disabled runtime addition | Persistent in-app installation/removal, discovery/registry, OAuth/account scope, revocation, versioning and MCP Apps |
+| 14. Work | 16 | Native agents, subagents, tool permissions, session activity | Durable task dashboard, checkpoints, resume/stop/recovery, evidence and deliverables, concurrent jobs and hosted worker isolation |
+| 15. Automation | 11 | Native automations UI/engine and selected regression tests | End-to-end actual trigger/run/notifications/recovery, integration events, always-on runtime and mobile control |
+| 16. Code | 13 | Native OpenCode workspace, file/shell/diff/git and agents; preserve upstream | Verify daily workflows, PR/deployment integrations, isolated remote execution and approachable Code mode |
+| 17. Sites/apps | 10 | Native project coding and existing workspace artifacts | Isolated live preview, multi-file editor, versioning/remix, deployment with approval, share/publish lifecycle |
+| 18. Specialist utilities | 19 | Calculator, quizzes, research and profiles | Unit/time tools, flashcards, weather/maps/sports/products/booking with real authorized data; health/financial services require provider-specific consent, availability and privacy |
+| 19. Privacy/security/system | 18 | Authenticated loopback, distinct data root, engine permission checks, bounded execution, installer/restore, update staging | Full export/delete, secure secret storage audit, encrypted backup, signing and update path, permissions UI; multiuser RBAC/MFA separate |
+| 20. Advanced Artifacts | 10 | Conversation files and editable writing card | Durable independent library, multi-file edits, safe sandboxed preview/storage, versioning, templates and optional deploy/install; no auto execution |
+| 21. Design studio | 13 | External design integration directory and task starter | Design canvas, selection/editing, identity tokens, prototype and Code handoff; evaluate maintained Penpot/Storybook integration and license |
+| 22. Office editor | 11 | Document generation/read tools and Office task starter | Visual editing, cell/paragraph/slide selection, proposed changes/review and fidelity; evaluate Univer/Tiptap with licenses |
+| 23. Microsoft 365 add-ins | 11 | Directory documentation only | Actual Office.js add-ins, authenticated app API and context, review/edit workflow, separate distribution |
+| 24. Live data dashboards | 8 | Interactive static charts and data analysis | Scoped read-only DB connectors, review SQL, live refresh, dashboard persistence/share/permissions |
+| 25. Skills authoring | 11 | Native skill discovery/list, new task starter | Guided create/import/export/validate, references/scripts review, explicit install and tests; recorded workflow later |
+| 26. Advanced Code | 20 | Native OpenCode plan/agent, worktree, commands, session/context, file tools | Verify and expose relevant native workflows; IDE extensions, context control, concurrent session UX; do not rebuild engine |
+| 27. Hooks | 9 | Native plugin/event infrastructure | Document and expose verified supported lifecycle hooks, explicit review and test; do not claim all upstream hook semantics without tests |
+| 28. Advanced permissions | 9 | Existing native policy/permission runtime, approval dock, scoped device bridge | Inspect UI for granular rules/scopes, revocation, read-only plan and tests; no blanket default approval |
+| 29. Team agent | 8 | Slack and GitHub entries in directory only | Separate organization identity/RBAC, channel memory, signed webhook events, shared jobs and budgets |
+| 30. Migration/personalization | 5 | Notes export/restore, reviewable text import (CI pending), custom instruction profiles | Supported structured cross-app imports, style profiles and explicit privacy controls |
+| Total | 382 | Section-level initial comparison | Individual acceptance evidence required |
+
+## Current fix batch
+- Previous preview run 46650852842: 20/22 OpenChat browser smoke scenarios passed, task model reload selection and dashboard count failed. Device mock tests, engine, document, browser integration, search, speech and Python jobs passed. The next commit adjusts option selection and dashboard expected count; verify against the full run, not only unit tests.
+- Added work/design/office/automation/skills task labels, explicit prepare-with-model and draft starters, reviewed plain-text memory import with deduplication and bounds. These are UX functionality, not complete Work/Design/Office/Skills modes.
+- Earlier successful field tests cover existing ComfyUI and voice integration paths; do not repeat image quality or word-error benchmarks.
+
+## Delivery order (remaining)
+1. Stabilize current CI and actual task-model selection. Native integration persistence/onboarding, clear tool status and permission scope; settings and common shortcuts.
+2. Durable workspace/Work/Skills and artifacts UX, real computer test, automatic task routing only for explicit user-configured selections, local dictation and media controls.
+3. Safe preview and office/design editing, browser observation, richer data/interactive tools. Prefer maintained components after dependency/license review.
+4. Scheduled workflows, migration, backups and privacy, signed distribution, optional sync/mobile.
+5. Hosted compute, team identity, external real-time/specialist services and Office add-ins: separate implementation tracks with infrastructure/auth provider requirements.
+
+Do not collapse these rows into a misleading 100% completion number. The current primary score is the application rubric in OPENCHAT-APP-SCOPE.md; broaden acceptance gates to reflect the 30-section register without conflating model capability or external service availability.

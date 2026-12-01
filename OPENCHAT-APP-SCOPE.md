@@ -38,3 +38,7 @@ The prior 33/100 score tracked a different rubric, not application development p
 - Regression tests for the UI and configuration/scope validation added; new CI pending. No new application score is claimed until these checks and the new rubric audit are complete.
 
 Custom HTTPS MCP endpoints can now be reviewed/registered disabled or copied as a configuration fragment. Names are isolated under openchat_custom_ and URLs containing userinfo/query/fragment are refused to avoid accidental secret handling. Local executable MCPs still require reviewed native configuration. The directory checks that a runtime registration is reported disabled before claiming success.
+
+## Expanded feature scope
+
+The user-provided 30-section, 382-row guide is now tracked in [OPENCHAT-FEATURE-AUDIT.md](OPENCHAT-FEATURE-AUDIT.md). This is the gap register for additional application features; use it together with the acceptance rubric. Preserve the application-only scope and distinguish optional hosted/enterprise/provider-specific work.
