@@ -5262,7 +5262,7 @@ export type ConfigGetOutput = Array<ConfigEntry>
 
 export type ConfigShellsOutput = Array<ConfigShellOption>
 
-export type ExperimentalConfigUpdateInput = { readonly shell: string | null }
+export type ExperimentalConfigUpdateInput = { readonly shell?: string | null; readonly openchat_mcp_add?: { readonly name: string; readonly url: string } }
 
 export type ExperimentalConfigUpdateOutput = void
 

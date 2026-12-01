@@ -102,3 +102,34 @@ it.live("updates the global shell without replacing unrelated JSONC", () =>
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value)
 }
+
+
+it.live("persists a disabled OpenChat remote MCP without overwriting existing configuration", () =>
+  Effect.gen(function* () {
+    const tmp = yield* Effect.acquireDisposable(Effect.promise(() => tmpdir("openchat-config-mcp-")))
+    const global = path.join(tmp.path, "global")
+    const config = path.join(global, "opencode.jsonc")
+    yield* Effect.promise(() => fs.mkdir(global, { recursive: true }))
+    yield* Effect.promise(() => fs.writeFile(config, '{\n  // retain\n  "shell": "bash",\n  "mcp": {"servers": {"existing": {"type": "remote", "url": "https://example.com/mcp", "disabled": true}}}\n}\n'))
+    const server = yield* startServer(global)
+    const patch = (name: string, url: string) => Effect.promise(() =>
+      fetch(new URL("/api/experimental/config", server.base), {
+        method: "PATCH",
+        headers: { ...server.headers, "content-type": "application/json" },
+        body: JSON.stringify({ openchat_mcp_add: { name, url } }),
+      }),
+    )
+    const saved = yield* patch("openchat_example", "https://example.com/other")
+    expect(saved.status).toBe(204)
+    const before = yield* Effect.promise(() => fs.readFile(config, "utf8"))
+    expect(before).toContain("// retain")
+    expect(before).toContain('"shell": "bash"')
+    expect(before).toContain('"existing"')
+    expect(before).toContain('"openchat_example"')
+    expect(before).toContain('"disabled": true')
+    expect((yield* patch("openchat_example", "https://example.com/replacement")).status).not.toBe(204)
+    expect((yield* patch("openchat_bad", "http://example.com/mcp")).status).not.toBe(204)
+    expect((yield* patch("openchat_bad", "https://example.com/mcp?token=secret")).status).not.toBe(204)
+    expect(yield* Effect.promise(() => fs.readFile(config, "utf8"))).toBe(before)
+  }),
+)

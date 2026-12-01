@@ -32,7 +32,7 @@ export function OpenChatPluginDirectory(props: { directory: () => string | undef
       () => showToast({ variant: "error", title: ar() ? "تعذر النسخ" : "Copy failed" }),
     )
   }
-  async function addDisabled() {
+  async function addDisabled(persistent = false) {
     const target = review()
     if (!target || pending() || target.directory !== props.directory()) return
     const name = integrationServerName(target.item)
@@ -46,6 +46,14 @@ export function OpenChatPluginDirectory(props: { directory: () => string | undef
       if (target.directory !== props.directory()) throw new Error("Workspace changed")
       const servers = data.location.mcp.server.list(location)
       if (!servers || servers.some((server) => server.name === name)) throw new Error("Existing or unavailable server list")
+      if (persistent) {
+        await sdk.api.experimental.config.update({ openchat_mcp_add: { name, url: config.url } })
+        // Configuration watchers are asynchronous. A successful write is not proof of connection.
+        setReview(undefined)
+        props.onAdded()
+        showToast({ title: ar() ? "حُفظ الإعداد معطّلًا على الخادم؛ حدّث الحالة قبل التفعيل" : "Disabled configuration saved on server; refresh status before enabling" })
+        return
+      }
       await sdk.api.experimental.mcp.add({ server: name, location, config })
       data.location.mcp.server.invalidate(location)
       await data.location.mcp.server.sync(location)
@@ -64,11 +72,12 @@ export function OpenChatPluginDirectory(props: { directory: () => string | undef
         <p class="text-xs leading-5 text-v2-text-text-muted">{ar() ? "اكتشف إضافات معروفة. الإعداد المنسوخ معطّل افتراضيًا، ولا يثبت الإضافة أو يربط حسابك. ادمجه في إعدادات OpenChat دون حذف الإعدادات الحالية، ثم استخدم إدارة MCP للمراجعة والتفعيل وتسجيل الدخول. لا تُرسل مفاتيح API في المحادثة." : "Discover popular integrations. Copied configuration is disabled by default and does not install or link an account. Merge it into OpenChat configuration without replacing existing settings, then use Manage MCP tools to review, enable and sign in. Never send API keys in chat."}</p>
         <Show when={review()}>{(target) => (
           <section class="rounded-lg border border-v2-border-border-muted p-2 text-xs flex flex-col gap-2">
-            <p>{ar() ? "مراجعة إضافة مؤقتة معطّلة. لا تُمنح صلاحيات أو يُربط حساب تلقائيًا. قد تختفي عند إعادة تشغيل الخادم." : "Review disabled runtime addition. No permissions or account link are granted automatically. It may disappear after server restart."}</p>
+            <p>{ar() ? "مراجعة إضافة مؤقتة معطّلة. لا تُمنح صلاحيات أو يُربط حساب تلقائيًا. الإضافة المؤقتة قد تختفي بعد إعادة التشغيل. الحفظ الدائم يكتب إعداد الخادم لجميع مشاريعه، معطّلًا." : "Review disabled runtime addition. No permissions or account link are granted automatically. Temporary registration may disappear after restart. Global save writes the server's configuration for all its projects, still disabled."}</p>
             <bdi>{target().item.name} — {target().item.url}</bdi>
             <bdi>{target().directory}</bdi>
             <div class="flex flex-wrap gap-2">
               <button type="button" class={button} disabled={!!pending() || target().directory !== props.directory()} onClick={() => void addDisabled()}>{ar() ? "تأكيد الإضافة المعطّلة" : "Confirm disabled addition"}</button>
+              <button type="button" class={button} disabled={!!pending() || target().directory !== props.directory()} onClick={() => void addDisabled(true)}>{ar() ? "حفظ معطّل دائمًا على هذا الخادم" : "Save disabled globally on this server"}</button>
               <button type="button" class={button} disabled={!!pending()} onClick={() => setReview(undefined)}>{ar() ? "إلغاء" : "Cancel"}</button>
             </div>
           </section>

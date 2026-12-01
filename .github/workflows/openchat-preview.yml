@@ -137,6 +137,7 @@ jobs:
       - name: Real server automation and durable job regression tests
         working-directory: packages/server
         run: bun run ../core/script/test.ts test/automation.test.ts test/job.test.ts
+          test/config.test.ts
   search:
     if: github.repository == 'laitarx/openchat'
     runs-on: ubuntu-latest

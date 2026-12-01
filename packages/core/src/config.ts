@@ -528,13 +528,34 @@ export const layer = (options?: Options) =>
             (yield* Effect.filter(candidates, fs.isFile)).at(-1) ?? path.join(directory, "opencode.jsonc")
           const text = (yield* fs.readFileStringSafe(filepath)) ?? "{}\n"
           const updated = yield* Effect.try({
-            try: () =>
-              applyEdits(
-                text,
-                modify(text, ["shell"], patch.shell ?? undefined, {
-                  formattingOptions: { tabSize: 2, insertSpaces: true },
-                }),
-              ),
+            try: () => {
+              const errors: ParseError[] = []
+              const document = parse(text, errors, { allowTrailingComma: true })
+              if (errors.length || !document || typeof document !== "object" || Array.isArray(document))
+                throw new Error("Invalid global configuration; refusing to overwrite")
+              const options = { formattingOptions: { tabSize: 2, insertSpaces: true } }
+              let next = text
+              if (patch.shell !== undefined)
+                next = applyEdits(next, modify(next, ["shell"], patch.shell ?? undefined, options))
+              if (patch.openchat_mcp_add) {
+                const { name, url } = patch.openchat_mcp_add
+                const endpoint = new URL(url)
+                if (!/^openchat_[a-z][a-z0-9_]{0,79}$/.test(name) || url.length > 500 ||
+                    endpoint.protocol !== "https:" || endpoint.username || endpoint.password || endpoint.hash ||
+                    (endpoint.search && endpoint.href !== "https://mcp.supabase.com/mcp?read_only=true"))
+                  throw new Error("Invalid disabled remote MCP registration")
+                if (Object.hasOwn(document.mcp?.servers ?? {}, name) ||
+                    configs.some((entry) => entry.type === "document" && Object.hasOwn(entry.info.mcp?.servers ?? {}, name)))
+                  throw new Error("MCP name already exists; refusing to replace")
+                if (document.mcp !== undefined && (!document.mcp || typeof document.mcp !== "object" || Array.isArray(document.mcp)) ||
+                    document.mcp?.servers !== undefined && (!document.mcp.servers || typeof document.mcp.servers !== "object" || Array.isArray(document.mcp.servers)))
+                  throw new Error("Invalid existing MCP configuration")
+                next = applyEdits(next, modify(next, ["mcp", "servers", name], {
+                  type: "remote", url, disabled: true, protocol: "auto",
+                }, options))
+              }
+              return next
+            },
             catch: (cause) => new FSUtil.FileSystemError({ method: "config.update", cause }),
           })
           yield* fs.writeWithDirs(filepath, updated.endsWith("\n") ? updated : `${updated}\n`)
