@@ -36,7 +36,7 @@ class NoRedirect(HTTPRedirectHandler):
 OPENER = build_opener(ProxyHandler({}), NoRedirect())
 
 
-def request(path: str, body: dict | None = None) -> dict:
+def request(path: str, body: dict | None = None, *, allow_empty: bool = False) -> dict:
     payload = None if body is None else json.dumps(body).encode("utf-8")
     req = Request(BASE + path, data=payload, headers={"Content-Type": "application/json"})
     try:
@@ -46,6 +46,8 @@ def request(path: str, body: dict | None = None) -> dict:
         raise RuntimeError(f"Local ComfyUI request failed: {exc}") from exc
     if len(data) > 4_000_000:
         raise ValueError("ComfyUI response exceeds size limit")
+    if allow_empty and not data.strip():
+        return {}
     result = json.loads(data)
     if not isinstance(result, dict):
         raise ValueError("Unexpected ComfyUI response")
@@ -156,7 +158,7 @@ def comfy_cancel_queued(prompt_id: str, confirmed: bool = False) -> dict:
         raise ValueError("Unexpected local queue response")
     if not any(isinstance(item, list) and len(item) > 1 and item[1] == prompt_id for item in pending):
         return {"prompt_id": prompt_id, "state": "not_pending"}
-    request("/queue", {"delete": [prompt_id]})
+    request("/queue", {"delete": [prompt_id]}, allow_empty=True)
     # A race with a running job is possible; this is a request, not a guarantee of cancellation.
     return {"prompt_id": prompt_id, "state": "removal_requested"}
 

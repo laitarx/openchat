@@ -24,7 +24,7 @@ class Handler(BaseHTTPRequestHandler):
         data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         if self.path == "/queue":
             self.server.cancelled = data
-            self.send_bytes(b'{}', "application/json")
+            self.send_bytes(b'', "application/json")
         else:
             self.server.submitted = data
             self.send_bytes(b'{"prompt_id":"job-1","number":1}', "application/json")
