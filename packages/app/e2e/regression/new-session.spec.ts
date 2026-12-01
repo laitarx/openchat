@@ -1666,6 +1666,24 @@ async function expectToken(element: Locator, property: string, token: string) {
   await expect(element).toHaveCSS(property, color)
 }
 
+test("OpenChat: saved prompt library restores and inserts without sending", async ({ page }) => {
+  const prompts: unknown[] = []
+  const view = await openDraft(page, { name: "OpenChatPromptLibrary", seed: { locale: "en" }, onPrompt: (prompt) => void prompts.push(prompt) })
+  const panel = page.locator('[data-slot="openchat-prompt-library"]')
+  await panel.getByText("Prompt library", { exact: true }).click()
+  await panel.getByRole("textbox", { name: "Prompt name" }).fill("My research")
+  await panel.getByRole("textbox", { name: "Prompt text" }).fill("Check primary sources")
+  await panel.getByRole("button", { name: "Save prompt", exact: true }).click()
+  await expect(panel.getByRole("button", { name: "Insert into draft" })).toBeEnabled()
+  await page.reload()
+  await expect(view.editor).toBeEditable()
+  await panel.getByText("Prompt library", { exact: true }).click()
+  await panel.getByRole("combobox", { name: "Saved prompt" }).selectOption({ label: "My research" })
+  await panel.getByRole("button", { name: "Insert into draft" }).click()
+  await expect(view.editor).toHaveText("Check primary sources")
+  expect(prompts).toHaveLength(0)
+})
+
 test("OpenChat: distinct task model preferences survive reload and apply without sending", async ({ page }) => {
   const prompts: unknown[] = []
   const view = await openDraft(page, {

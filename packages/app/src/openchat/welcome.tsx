@@ -1,3 +1,4 @@
+import { OpenChatPromptLibrary } from "./prompt-library"
 import { For, Show } from "solid-js"
 import { useDialog } from "@opencode/ui/context/dialog"
 import { useCommand } from "@/shell/commands/command"
@@ -115,6 +116,7 @@ export function OpenChatQuickActions(props: { composer: ComposerModel }) {
           {content().usage}
         </button>
       </div>
+      <OpenChatPromptLibrary composer={props.composer} />
       <p dir="auto" class="text-center text-xs leading-5 text-v2-text-text-muted">{content().note}</p>
     </section>
   )
