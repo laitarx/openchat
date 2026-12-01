@@ -1,12 +1,18 @@
 import { createMemo, createSignal, For, Show } from "solid-js"
+import { useServerSDK } from "@/runtime/server/client"
+import { useData } from "@/runtime/server/current"
 import { useLanguage } from "@/runtime/i18n/language"
 import { usePlatform } from "@/runtime/platform/platform"
 import { showToast } from "@/shell/notifications/toast"
-import { integrations, integrationConfig } from "./plugin-catalog"
+import { integrations, integrationConfig, integrationServerName, type Integration } from "./plugin-catalog"
 
-export function OpenChatPluginDirectory() {
+export function OpenChatPluginDirectory(props: { directory: () => string | undefined; onAdded: () => void }) {
   const language = useLanguage()
   const platform = usePlatform()
+  const sdk = useServerSDK()
+  const data = useData()
+  const [pending, setPending] = createSignal<string>()
+  const [review, setReview] = createSignal<{ item: Integration; directory: string }>()
   const ar = () => language.locale() === "ar"
   const [query, setQuery] = createSignal("")
   const list = createMemo(() => {
@@ -23,11 +29,46 @@ export function OpenChatPluginDirectory() {
       () => showToast({ variant: "error", title: ar() ? "تعذر النسخ" : "Copy failed" }),
     )
   }
+  async function addDisabled() {
+    const target = review()
+    if (!target || pending() || target.directory !== props.directory()) return
+    const name = integrationServerName(target.item)
+    const config = integrationConfig(target.item)?.mcp.servers[name]
+    if (!config) return
+    setPending(name)
+    try {
+      const location = { directory: target.directory }
+      data.location.mcp.server.invalidate(location)
+      await data.location.mcp.server.sync(location)
+      if (target.directory !== props.directory()) throw new Error("Workspace changed")
+      const servers = data.location.mcp.server.list(location)
+      if (!servers || servers.some((server) => server.name === name)) throw new Error("Existing or unavailable server list")
+      await sdk.api.experimental.mcp.add({ server: name, location, config })
+      data.location.mcp.server.invalidate(location)
+      await data.location.mcp.server.sync(location)
+      if (target.directory === props.directory()) props.onAdded()
+      setReview(undefined)
+      showToast({ title: ar() ? "أُضيفت الإضافة معطّلة مؤقتًا؛ راجع الصلاحيات قبل التفعيل" : "Added disabled for this runtime; review permissions before enabling" })
+    } catch {
+      showToast({ variant: "error", title: ar() ? "تعذرت الإضافة؛ تحقق من مساحة العمل والإضافات الموجودة" : "Could not add; check workspace and existing integrations" })
+    } finally { setPending(undefined) }
+  }
   return (
     <details data-slot="openchat-plugin-directory" class="rounded-lg border border-v2-border-border-muted p-3">
       <summary class="cursor-pointer text-sm font-medium">{ar() ? "دليل الإضافات" : "Plugin directory"}</summary>
       <div class="mt-3 flex flex-col gap-2">
         <p class="text-xs leading-5 text-v2-text-text-muted">{ar() ? "اكتشف إضافات معروفة. الإعداد المنسوخ معطّل افتراضيًا، ولا يثبت الإضافة أو يربط حسابك. ادمجه في إعدادات OpenChat دون حذف الإعدادات الحالية، ثم استخدم إدارة MCP للمراجعة والتفعيل وتسجيل الدخول. لا تُرسل مفاتيح API في المحادثة." : "Discover popular integrations. Copied configuration is disabled by default and does not install or link an account. Merge it into OpenChat configuration without replacing existing settings, then use Manage MCP tools to review, enable and sign in. Never send API keys in chat."}</p>
+        <Show when={review()}>{(target) => (
+          <section class="rounded-lg border border-v2-border-border-muted p-2 text-xs flex flex-col gap-2">
+            <p>{ar() ? "مراجعة إضافة مؤقتة معطّلة. لا تُمنح صلاحيات أو يُربط حساب تلقائيًا. قد تختفي عند إعادة تشغيل الخادم." : "Review disabled runtime addition. No permissions or account link are granted automatically. It may disappear after server restart."}</p>
+            <bdi>{target().item.name} — {target().item.url}</bdi>
+            <bdi>{target().directory}</bdi>
+            <div class="flex flex-wrap gap-2">
+              <button type="button" class={button} disabled={!!pending() || target().directory !== props.directory()} onClick={() => void addDisabled()}>{ar() ? "تأكيد الإضافة المعطّلة" : "Confirm disabled addition"}</button>
+              <button type="button" class={button} disabled={!!pending()} onClick={() => setReview(undefined)}>{ar() ? "إلغاء" : "Cancel"}</button>
+            </div>
+          </section>
+        )}</Show>
         <input class="rounded-lg border border-v2-border-border-muted bg-v2-background-bg-base p-2 text-sm" aria-label={ar() ? "البحث في الإضافات" : "Search integrations"} value={query()} onInput={(event) => setQuery(event.currentTarget.value)} />
         <For each={list()} fallback={<p class="text-xs">{ar() ? "لا توجد نتائج" : "No integrations found"}</p>}>{(item) => (
           <div class="flex flex-col gap-1 rounded-lg border border-v2-border-border-muted p-2">
@@ -36,6 +77,7 @@ export function OpenChatPluginDirectory() {
             <div class="flex flex-wrap gap-2">
               <button type="button" class={button} onClick={() => platform.openExternal(item.docs)}>{ar() ? "تعليمات الربط" : "Setup documentation"}</button>
               <Show when={integrationConfig(item)}>
+                <button type="button" class={button} disabled={!props.directory() || !!pending()} onClick={() => { const directory = props.directory(); if (directory) setReview({ item, directory }) }}>{ar() ? "إضافة مؤقتة" : "Add for this runtime"}</button>
                 <button type="button" class={button} onClick={() => copyConfig(item)}>{ar() ? "نسخ إعداد MCP معطّل" : "Copy disabled MCP config"}</button>
               </Show>
             </div>

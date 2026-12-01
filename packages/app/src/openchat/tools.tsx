@@ -66,7 +66,7 @@ export function OpenChatTools(props: { directory: () => string | undefined }) {
       <section aria-label={labels().title} class="mt-3 flex flex-col gap-3">
         <p class="text-xs leading-5 text-v2-text-text-muted">{labels().help}</p>
         <div><button type="button" class={button} onClick={() => void dialog.push(() => <OpenChatRecordAudio />)}>{language.locale() === "ar" ? "تسجيل الصوت محليًا" : "Record audio locally"}</button></div>
-        <OpenChatPluginDirectory />
+        <OpenChatPluginDirectory directory={props.directory} onAdded={() => { const directory = props.directory(); if (directory) refresh(directory) }} />
         <Show when={props.directory()} fallback={<p class="text-xs">{labels().noWorkspace}</p>}>
           <div class="flex flex-wrap gap-2">
             <button type="button" class={button} onClick={manage}>{labels().manage}</button>

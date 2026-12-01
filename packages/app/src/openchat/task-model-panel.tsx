@@ -20,7 +20,7 @@ export function OpenChatTaskModels(props: { composer: ComposerModel }) {
   const sdk = useServerSDK()
   const language = useLanguage()
   const copy = () => labels[language.locale() === "ar" ? "ar" : "en"]
-  const [presets, setPresets, , ready] = persisted(Persist.serverGlobal(sdk.scope, "openchat.task-models.v1"), Presets, { items: [] })
+  const [presets, setPresets, , ready] = persisted({ ...Persist.serverGlobal(sdk.scope, "openchat.task-models.v1"), sync: true, syncAcrossViews: true }, Presets, { items: [] })
   const [task, setTask] = createSignal<TaskID>("chat")
   const [applied, setApplied] = createSignal(false)
   const selection = () => props.composer.model.selection
