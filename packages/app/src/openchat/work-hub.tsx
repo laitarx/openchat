@@ -25,7 +25,7 @@ export function OpenChatWorkHub(props: { directory: () => string | undefined }) 
   const [status, setStatus] = createSignal("")
   const [runs, setRuns] = createSignal<Run[]>([])
   const [jobs, setJobs] = createSignal<Job[]>([])
-  const [review, setReview] = createSignal(false)
+  const [review, setReview] = createSignal<{ directory: string; providerID: string; modelID: string }>()
   const [stop, setStop] = createSignal<{ id: string; job: boolean }>()
   const preferred = () => presets.items.find(item => item.task === task())
   const prefix = "OpenChat Work · "
@@ -46,7 +46,7 @@ export function OpenChatWorkHub(props: { directory: () => string | undefined }) 
   createEffect(() => {
     props.directory()
     ++generation
-    setRuns([]); setJobs([]); setReview(false); setStop(undefined)
+    setRuns([]); setJobs([]); setReview(undefined); setStop(undefined)
     if (!open()) return
     void refresh()
     const timer = setInterval(() => void refresh(), 5000)
@@ -54,8 +54,9 @@ export function OpenChatWorkHub(props: { directory: () => string | undefined }) 
   })
   async function launch() {
     const directory = props.directory(), choice = preferred(), text = goal().trim(), kind = task()
-    if (!directory || !choice || !text || busy() || !review()) return
-    setBusy(true); setReview(false)
+    const approved = review()
+    if (!directory || !choice || !text || busy() || !approved || approved.directory !== directory || approved.providerID !== choice.providerID || approved.modelID !== choice.modelID) return
+    setBusy(true); setReview(undefined)
     let id: string | undefined
     try {
       const catalog = await sdk.api.model.list({ location: { directory }, types: ["chat"] })
@@ -86,11 +87,11 @@ export function OpenChatWorkHub(props: { directory: () => string | undefined }) 
     <summary class="cursor-pointer text-sm font-medium">Work · {ar() ? "مركز المهام" : "Task center"}</summary>
     <div class="mt-2 flex flex-col gap-2">
       <p class="text-xs">{ar() ? "مهام حقيقية في محادثات مستقلة على الخادم. اضبط نموذج المهمة أولًا في النماذج حسب المهمة؛ لا يوجد بديل مدفوع تلقائي. راجع الصلاحيات في المحادثة الأصلية." : "Real tasks in independent server sessions. Set a task model first; no paid fallback. Review permissions in the original conversation."}</p>
-      <select class={field} value={task()} onChange={e => { const next = taskIDs.find(t => t === e.currentTarget.value); if (next) { setTask(next); setReview(false) } }}><For each={taskIDs}>{t => <option value={t}>{t}</option>}</For></select>
+      <select class={field} value={task()} onChange={e => { const next = taskIDs.find(t => t === e.currentTarget.value); if (next) { setTask(next); setReview(undefined) } }}><For each={taskIDs}>{t => <option value={t}>{t}</option>}</For></select>
       <p class="text-xs"><bdi>{preferred() ? preferred()!.providerID + " / " + preferred()!.modelID : (ar() ? "لا يوجد نموذج مخصص" : "No task model configured")}</bdi></p>
-      <textarea class={field} rows={3} maxLength={16000} value={goal()} onInput={e => { setGoal(e.currentTarget.value); setReview(false) }} placeholder={ar() ? "هدف المهمة" : "Task goal"} />
-      <button type="button" class={button} disabled={!ready() || !preferred() || !goal().trim() || !props.directory() || busy()} onClick={() => setReview(true)}>{ar() ? "مراجعة المهمة" : "Review task"}</button>
-      <Show when={review()}><p class="text-xs">{ar() ? "سيُرسل الهدف إلى النموذج المحدد وقد تُحسب تكاليف المزود. تبقى صلاحيات الأدوات بيد المحرك." : "The goal will be sent to the selected model; provider charges may apply. Engine permissions still apply."}</p><div class="flex gap-2"><button type="button" class={button} onClick={() => void launch()}>{ar() ? "ابدأ المهمة" : "Start task"}</button><button type="button" class={button} onClick={() => setReview(false)}>{ar() ? "إلغاء" : "Cancel"}</button></div></Show>
+      <textarea class={field} rows={3} maxLength={16000} value={goal()} onInput={e => { setGoal(e.currentTarget.value); setReview(undefined) }} placeholder={ar() ? "هدف المهمة" : "Task goal"} />
+      <button type="button" class={button} disabled={!ready() || !preferred() || !goal().trim() || !props.directory() || busy()} onClick={() => { const directory = props.directory(), choice = preferred(); if (directory && choice) setReview({ directory, providerID: choice.providerID, modelID: choice.modelID }) }}>{ar() ? "مراجعة المهمة" : "Review task"}</button>
+      <Show when={review()}><p class="text-xs">{ar() ? "سيُرسل الهدف إلى النموذج المحدد وقد تُحسب تكاليف المزود. تبقى صلاحيات الأدوات بيد المحرك." : "The goal will be sent to the selected model; provider charges may apply. Engine permissions still apply."}</p><div class="flex gap-2"><button type="button" class={button} onClick={() => void launch()}>{ar() ? "ابدأ المهمة" : "Start task"}</button><button type="button" class={button} onClick={() => setReview(undefined)}>{ar() ? "إلغاء" : "Cancel"}</button></div></Show>
       <button type="button" class={button} disabled={busy() || !props.directory()} onClick={() => void refresh()}>{ar() ? "تحديث المهام" : "Refresh tasks"}</button>
       <For each={runs()} fallback={<p class="text-xs">{ar() ? "لا توجد مهام ظاهرة" : "No tasks shown"}</p>}>{run => <div class="rounded-lg border border-v2-border-border-muted p-2 text-xs flex flex-col gap-1"><bdi>{run.title}</bdi><bdi>{run.id}</bdi><span>{run.outcome ?? (ar() ? "راجع المحادثة للحالة" : "See conversation for status")}</span><button type="button" class={button} disabled={busy()} onClick={() => setStop({ id: run.id, job: false })}>{ar() ? "طلب إيقاف المحادثة" : "Request session stop"}</button>
         <For each={jobs().filter(j => j.sessionID === run.id)}>{j => <div class="flex flex-wrap items-center gap-2"><bdi>{j.title ?? j.kind} · {j.status}</bdi><Show when={j.status === "running"}><button type="button" class={button} disabled={busy()} onClick={() => setStop({ id: j.id, job: true })}>{ar() ? "إيقاف العمل" : "Stop job"}</button></Show></div>}</For>

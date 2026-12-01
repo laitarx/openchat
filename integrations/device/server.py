@@ -177,6 +177,61 @@ async def device_type(text: str, confirmed: bool = False) -> dict:
     return await input_action(confirmed, f"Type exactly: {text}", lambda gui: gui.write(text, interval=0.01))
 
 
+def valid_unicode(text: str) -> bool:
+    import unicodedata
+    return 1 <= len(text) <= 120 and all(
+        char.isprintable() and unicodedata.category(char) not in {"Cc", "Cf", "Cs"}
+        for char in text
+    )
+
+
+def send_unicode(text: str):
+    """Use Unicode keyboard events, without touching the clipboard or sending shortcuts."""
+    import ctypes
+    from ctypes import wintypes
+    class MouseInput(ctypes.Structure):
+        _fields_ = [("dx", wintypes.LONG), ("dy", wintypes.LONG), ("mouseData", wintypes.DWORD),
+                    ("dwFlags", wintypes.DWORD), ("time", wintypes.DWORD), ("extra", ctypes.c_size_t)]
+    class KeyboardInput(ctypes.Structure):
+        _fields_ = [("wVk", wintypes.WORD), ("wScan", wintypes.WORD), ("dwFlags", wintypes.DWORD),
+                    ("time", wintypes.DWORD), ("extra", ctypes.c_size_t)]
+    class HardwareInput(ctypes.Structure):
+        _fields_ = [("message", wintypes.DWORD), ("paramL", wintypes.WORD), ("paramH", wintypes.WORD)]
+    class InputUnion(ctypes.Union):
+        _fields_ = [("mi", MouseInput), ("ki", KeyboardInput), ("hi", HardwareInput)]
+    class Input(ctypes.Structure):
+        _fields_ = [("type", wintypes.DWORD), ("value", InputUnion)]
+    raw = text.encode("utf-16-le")
+    units = [int.from_bytes(raw[i:i+2], "little") for i in range(0, len(raw), 2)]
+    events = (Input * (len(units) * 2))()
+    for i, unit in enumerate(units):
+        events[i*2].type = events[i*2+1].type = 1
+        events[i*2].value.ki = KeyboardInput(0, unit, 0x0004, 0, 0)
+        events[i*2+1].value.ki = KeyboardInput(0, unit, 0x0004 | 0x0002, 0, 0)
+    user = ctypes.windll.user32
+    user.SendInput.argtypes = (wintypes.UINT, ctypes.POINTER(Input), ctypes.c_int)
+    user.SendInput.restype = wintypes.UINT
+    if user.SendInput(len(events), events, ctypes.sizeof(Input)) != len(events):
+        raise RuntimeError("Unicode input incomplete; inspect the window before retrying")
+
+
+@mcp.tool()
+async def device_type_unicode(text: str, confirmed: bool = False) -> dict:
+    """Type a short visible Unicode string (including Arabic), without clipboard, after fresh local approval."""
+    if not valid_unicode(text):
+        raise ValueError("Use 1–120 printable Unicode characters without control or invisible formatting characters")
+    return await input_action(confirmed, f"Type exactly: {text}", lambda gui: send_unicode(text))
+
+
+@mcp.tool()
+async def device_scroll(x: int, y: int, steps: int, confirmed: bool = False) -> dict:
+    """Scroll a bounded number of wheel steps inside the approved region and foreground window."""
+    if not -5 <= steps <= 5 or steps == 0:
+        raise ValueError("Choose one to five wheel steps in either direction")
+    return await input_action(confirmed, f"Scroll {steps} wheel steps at ({x}, {y})",
+                              lambda gui: gui.scroll(steps, x=x, y=y), (x, y))
+
+
 @mcp.tool()
 async def device_key(key: str, confirmed: bool = False) -> dict:
     """Send one approved navigation/editing key; no hotkeys, held modifiers, shell or arbitrary commands."""
