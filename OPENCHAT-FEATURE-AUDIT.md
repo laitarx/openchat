@@ -75,3 +75,5 @@ Do not collapse these rows into a misleading 100% completion number. The current
 - Added consent-gated Unicode input and wheel scrolling in Windows device bridge. Existing browser tools remain upstream Playwright MCP with explicit setup. Added limited structured copy-on-write Word/Excel/PowerPoint edits and an SVG card designer in local artifact studio. Actual GUI and Office round-trip verification remain pending; no full canvas or native Office UI claimed.
 
 - Added separate persisted provider image/video selections, explicit reviewed generation via native APIs, downloadable bounded media preview and persisted last video job ID. No provider fallback, no change to existing local ComfyUI MCP, no live verification yet.
+
+- Added instruction-only manifest import, discovered skill content review, copy-to-draft, and exact-match global removal with path/link/additional-file protections. Removal deliberately rejects arbitrary third-party skill packages. No manual acceptance run.

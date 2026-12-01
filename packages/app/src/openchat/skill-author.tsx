@@ -6,7 +6,7 @@ import { useLanguage } from "@/runtime/i18n/language"
 import { usePlatform } from "@/runtime/platform/platform"
 import { useServerSDK } from "@/runtime/server/client"
 import { writeClipboard } from "@opencode/session-ui/copy"
-import { MAX_SKILL_INSTRUCTIONS, skillManifest } from "./skill-author-data"
+import { MAX_SKILL_INSTRUCTIONS, skillManifest, parseSkillManifest, type SkillDraft } from "./skill-author-data"
 
 const Draft = Persistence.struct({ name: Schema.String, description: Schema.String, instructions: Schema.String })
 const labels = {
@@ -27,7 +27,26 @@ export function OpenChatSkillAuthor(props: { directory?: () => string | undefine
   const [busy, setBusy] = createSignal(false)
   const [clear, setClear] = createSignal(false)
   const [installReview, setInstallReview] = createSignal<{ name: string; description: string; instructions: string }>()
-  const [installed, setInstalled] = createSignal<{ id: string; name: string; description?: string }[]>([])
+  const [installed, setInstalled] = createSignal<{ id: string; name: string; description?: string; content: string; autoinvoke?: boolean }[]>([])
+  const [removeReview, setRemoveReview] = createSignal<SkillDraft>()
+  const [importText, setImportText] = createSignal("")
+  function importManifest() {
+    const value = parseSkillManifest(importText())
+    if (!value) { setSkillStatus(ar() ? "صيغة غير مدعومة؛ استخدم ملفًا تعليماتيًا صادرًا من المحرر" : "Unsupported format; use an instruction-only manifest exported by this editor"); return }
+    setDraft(value); setImportText(""); setInstallReview(undefined); setRemoveReview(undefined)
+    setSkillStatus(ar() ? "استُوردت المسودة فقط؛ راجعها قبل التثبيت" : "Draft imported only; review before installation")
+  }
+  async function removeSkill() {
+    const value = removeReview(), expected = value && skillManifest(value)
+    if (!value || !expected || busy()) return
+    setBusy(true); setRemoveReview(undefined)
+    try {
+      await sdk.api.experimental.config.update({ openchat_skill_remove: { name: value.name, manifest: expected } })
+      setInstalled([])
+      setSkillStatus(ar() ? "حُذف الملف المطابق؛ حدّث قائمة المهارات" : "Matching file removed; refresh discovered skills")
+    } catch { setSkillStatus(ar() ? "رفض الحذف؛ الملف ليس تسجيلًا عامًا مطابقًا أو يحتوي ملفات أخرى" : "Removal refused; not a matching global registration or contains other files") }
+    finally { setBusy(false) }
+  }
   const [skillStatus, setSkillStatus] = createSignal("")
   const ar = () => language.locale() === "ar"
   async function listSkills() {
@@ -37,7 +56,7 @@ export function OpenChatSkillAuthor(props: { directory?: () => string | undefine
       const directory = props.directory?.()
       const result = await sdk.api.skill.list(directory ? { location: { directory } } : undefined)
       if (directory !== props.directory?.()) return
-      setInstalled(result.data.map(s => ({ id: s.id, name: s.name, description: s.description })))
+      setInstalled(result.data.map(s => ({ id: s.id, name: s.name, description: s.description, content: s.content, autoinvoke: s.autoinvoke })))
       setSkillStatus(ar() ? "تم تحديث قائمة المهارات" : "Skill list refreshed")
     } catch { setSkillStatus(ar() ? "تعذر قراءة المهارات" : "Could not load skills") }
     finally { setBusy(false) }
@@ -108,7 +127,17 @@ export function OpenChatSkillAuthor(props: { directory?: () => string | undefine
             <div class="flex gap-2"><button type="button" class={button} disabled={busy()} onClick={() => void installSkill()}>{ar() ? "تأكيد التثبيت" : "Confirm installation"}</button><button type="button" class={button} disabled={busy()} onClick={() => setInstallReview(undefined)}>{ar() ? "إلغاء" : "Cancel"}</button></div>
           </section>}</Show>
           <button type="button" class={button} disabled={busy()} onClick={() => void listSkills()}>{ar() ? "المهارات المكتشفة" : "List discovered skills"}</button>
-          <For each={installed()}>{skill => <div class="text-xs"><bdi>{skill.name}</bdi><p>{skill.description}</p></div>}</For>
+          <details class="rounded-lg border border-v2-border-border-muted p-2"><summary class="cursor-pointer text-xs">{ar() ? "استيراد SKILL.md" : "Import SKILL.md"}</summary>
+            <textarea class={field} rows={4} maxLength={18000} value={importText()} onInput={e => setImportText(e.currentTarget.value)} />
+            <button type="button" class={button} disabled={busy()} onClick={importManifest}>{ar() ? "استيراد للمراجعة" : "Import for review"}</button>
+          </details>
+          <For each={installed()}>{skill => <div class="text-xs rounded-lg border border-v2-border-border-muted p-2"><bdi>{skill.name}</bdi><p>{skill.description}</p>
+            <details><summary class="cursor-pointer">{ar() ? "عرض التعليمات" : "View instructions"}</summary><pre class="max-h-48 overflow-auto whitespace-pre-wrap">{skill.content}</pre></details>
+            <Show when={skill.autoinvoke === false && skillManifest({ name: skill.id, description: skill.description ?? "", instructions: skill.content }) && skill.id === skill.name}>
+              <div class="flex gap-2"><button type="button" class={button} disabled={busy()} onClick={() => { setDraft({ name: skill.id, description: skill.description ?? "", instructions: skill.content }); setInstallReview(undefined) }}>{ar() ? "نسخ إلى المسودة" : "Copy to draft"}</button>
+              <button type="button" class={button} disabled={busy()} onClick={() => setRemoveReview({ name: skill.id, description: skill.description ?? "", instructions: skill.content })}>{ar() ? "مراجعة الحذف" : "Review removal"}</button></div>
+            </Show></div>}</For>
+          <Show when={removeReview()}>{r => <div class="flex flex-col gap-2 text-xs"><p>{ar() ? "حذف المهارة العامة المطابقة فقط، دون حذف مهارات ذات ملفات إضافية:" : "Remove only the matching global instruction-only skill:"} <bdi>{r().name}</bdi></p><button type="button" class={button} disabled={busy()} onClick={() => void removeSkill()}>{ar() ? "تأكيد الحذف" : "Confirm removal"}</button><button type="button" class={button} onClick={() => setRemoveReview(undefined)}>{ar() ? "إلغاء" : "Cancel"}</button></div>}</Show>
           <p role="status" class="text-xs">{skillStatus()}</p>
           <Show when={clear()}><div class="flex gap-2"><button type="button" class={button} onClick={() => { setDraft({ name: "", description: "", instructions: "" }); setClear(false); setStatus(undefined) }}>{copy().clear}</button><button type="button" class={button} onClick={() => setClear(false)}>{language.locale() === "ar" ? "إلغاء" : "Cancel"}</button></div></Show>
           <p role="status" class="text-xs">{status() ? copy()[status()!] : ""}</p>

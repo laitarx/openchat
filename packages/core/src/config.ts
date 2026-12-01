@@ -525,6 +525,38 @@ export const layer = (options?: Options) =>
       const update = Effect.fn("Config.update")(
         function* (patch: Patch) {
           const directory = initial.global ?? AbsolutePath.make(globalService.config)
+          if (patch.openchat_skill_remove) {
+            if (patch.shell !== undefined || patch.openchat_mcp_add || patch.openchat_mcp_manage || patch.openchat_skill_install)
+              return yield* Effect.die(new Error("Remove skill separately"))
+            const { name, manifest } = patch.openchat_skill_remove
+            yield* Effect.tryPromise({
+              try: async () => {
+                if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name) || name.length > 64 ||
+                    /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(name) || manifest.length > 18000 ||
+                    !manifest.startsWith("---\nname: " + JSON.stringify(name) + "\ndescription: ") ||
+                    !manifest.includes("\ndisable-model-invocation: true\n---\n\n"))
+                  throw new Error("Invalid instruction-only skill")
+                const base = await nodeFS.realpath(directory)
+                const skills = path.join(base, "skills"), target = path.join(skills, name), file = path.join(target, "SKILL.md")
+                for (const folder of [skills, target]) {
+                  const stat = await nodeFS.lstat(folder)
+                  if (!stat.isDirectory() || stat.isSymbolicLink() || await nodeFS.realpath(folder) !== folder)
+                    throw new Error("Refusing linked skill directory")
+                }
+                const names = await nodeFS.readdir(target)
+                if (names.length !== 1 || names[0] !== "SKILL.md") throw new Error("Skill contains additional files")
+                const stat = await nodeFS.lstat(file)
+                if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1 || stat.size > 72000 ||
+                    await nodeFS.readFile(file, "utf8") !== manifest)
+                  throw new Error("Skill changed or cannot be safely removed")
+                await nodeFS.unlink(file)
+                await nodeFS.rmdir(target)
+              },
+              catch: (cause) => new FSUtil.FileSystemError({ method: "config.update", cause }),
+            })
+            yield* requestReload
+            return
+          }
           if (patch.openchat_skill_install) {
             if (patch.shell !== undefined || patch.openchat_mcp_add || patch.openchat_mcp_manage)
               return yield* Effect.die(new Error("Install skill separately"))

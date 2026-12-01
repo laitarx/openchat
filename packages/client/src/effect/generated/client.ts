@@ -2213,7 +2213,7 @@ const adaptGroupConfig = (raw: RawClient["server.config"]) => ({
 
 const EndpointExperimentalConfigUpdate = (raw: RawClient["server.config"]) => (input: ExperimentalConfigUpdateInput) =>
   preserveEffect<ExperimentalConfigUpdateOutput>()(
-    raw["config.update"]({ payload: { openchat_skill_install: input["openchat_skill_install"], shell: input["shell"], openchat_mcp_add: input["openchat_mcp_add"], openchat_mcp_manage: input["openchat_mcp_manage"] } }).pipe(Effect.mapError(mapClientError)),
+    raw["config.update"]({ payload: { openchat_skill_remove: input["openchat_skill_remove"], openchat_skill_install: input["openchat_skill_install"], shell: input["shell"], openchat_mcp_add: input["openchat_mcp_add"], openchat_mcp_manage: input["openchat_mcp_manage"] } }).pipe(Effect.mapError(mapClientError)),
   )
 
 const adaptGroupExperimentalConfig = (raw: RawClient["server.config"]) => ({

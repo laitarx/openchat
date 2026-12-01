@@ -22,3 +22,18 @@ export function skillManifest(draft: SkillDraft) {
     "",
   ].join("\n")
 }
+
+/** Import only the exact instruction-only subset emitted by this editor; never execute YAML or attachments. */
+export function parseSkillManifest(raw: string): SkillDraft | undefined {
+  if (raw.length > 18000) return
+  const normalized = raw.replace(/\r\n?/g, "\n")
+  const match = /^---\nname: (.+)\ndescription: (.+)\ndisable-model-invocation: true\n---\n\n([\s\S]*)$/.exec(normalized)
+  if (!match) return
+  try {
+    const name: unknown = JSON.parse(match[1]), description: unknown = JSON.parse(match[2])
+    if (typeof name !== "string" || typeof description !== "string") return
+    const draft = { name, description, instructions: match[3].trim() }
+    if (skillManifest(draft) !== normalized) return
+    return draft
+  } catch { return }
+}
