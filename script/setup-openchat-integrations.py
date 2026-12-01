@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -11,7 +12,7 @@ import venv
 
 REPO = Path(__file__).resolve().parent.parent
 DEFAULT_INTEGRATIONS = ("documents", "search", "comfyui")
-INTEGRATIONS = (*DEFAULT_INTEGRATIONS, "python", "speech")
+INTEGRATIONS = (*DEFAULT_INTEGRATIONS, "python", "speech", "device")
 
 
 def python_in(env: Path) -> Path:
@@ -26,11 +27,12 @@ def port(value: str) -> int:
 
 
 def config_for(root: Path, selected: list[str], *, comfy_port: int, search_port: int,
-               font: Path | None, enable: bool, whisper_model: Path | None = None) -> dict:
+               font: Path | None, enable: bool, whisper_model: Path | None = None, device_region: str | None = None) -> dict:
     interpreter = python_in(root / "venv")
     servers = {}
     environments = {
         "python": {},
+        "device": {"OPENCHAT_DEVICE_REGION": device_region or ""},
         "speech": {"OPENCHAT_AUDIO_ROOT": str(root / "audio"), "OPENCHAT_WHISPER_DEVICE": "cpu"},
         "documents": {"OPENCHAT_DOCUMENT_ROOT": str(root / "documents")},
         "search": {"OPENCHAT_SEARCH_PORT": str(search_port)},
@@ -45,6 +47,12 @@ def config_for(root: Path, selected: list[str], *, comfy_port: int, search_port:
     for name in dict.fromkeys(selected):
         if name not in INTEGRATIONS:
             raise ValueError("Unknown integration")
+        if name == "device":
+            if not device_region or not re.fullmatch(r"[0-9]{1,5},[0-9]{1,5},[0-9]{1,4},[0-9]{1,4}", device_region):
+                raise ValueError("Device setup requires explicit x,y,width,height region")
+            _, _, width, height = map(int, device_region.split(","))
+            if not 1 <= width <= 1920 or not 1 <= height <= 1080:
+                raise ValueError("Device region must be at most 1920 by 1080")
         script = REPO / "integrations" / name / "server.py"
         if not script.is_file():
             raise FileNotFoundError(script)
@@ -53,8 +61,8 @@ def config_for(root: Path, selected: list[str], *, comfy_port: int, search_port:
             "protocol": "legacy",
             "command": [str(interpreter), str(script)],
             "environment": environments[name],
-            "disabled": not enable,
-            **({"codemode": False} if name in ("documents", "speech") else {}),
+            "disabled": name == "device" or not enable,
+            **({"codemode": False} if name in ("documents", "speech", "device") else {}),
         }
     return {"mcp": {"servers": servers}}
 
@@ -75,6 +83,7 @@ def main() -> None:
     parser.add_argument("--search-port", type=port, default=8080)
     parser.add_argument("--pdf-font", type=Path, help="Optional existing Unicode TTF/OTF file")
     parser.add_argument("--whisper-model", type=Path, help="Existing converted local Faster-Whisper model directory")
+    parser.add_argument("--device-region", help="Explicit primary monitor x,y,width,height pixels for device tools")
     parser.add_argument("--output", type=Path, help="New configuration snippet (never overwritten)")
     parser.add_argument("--install", action="store_true", help="Explicitly create venv and install dependencies from PyPI")
     parser.add_argument("--enable", action="store_true", help="Mark entries enabled in the snippet only; does not apply them")
@@ -91,7 +100,7 @@ def main() -> None:
     output = args.output.expanduser().absolute() if args.output else root / "opencode-integrations.json"
     if output.exists() or output.is_symlink():
         parser.error("Output exists; choose a new filename")
-    config = config_for(root, args.only, comfy_port=args.comfy_port, search_port=args.search_port, font=font, enable=args.enable, whisper_model=whisper)
+    config = config_for(root, args.only, comfy_port=args.comfy_port, search_port=args.search_port, font=font, enable=args.enable, whisper_model=whisper, device_region=args.device_region)
     root.mkdir(parents=True, exist_ok=True)
     for directory in ("documents", "workflows", "media", "audio"):
         (root / directory).mkdir(exist_ok=True)

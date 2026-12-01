@@ -13,6 +13,7 @@ const catalog = [
   { name: "openchat_python", aliases: [], en: "Python execution", ar: "تنفيذ Python" },
   { name: "openchat_speech", aliases: [], en: "Local transcription", ar: "تفريغ الصوت محليًا" },
   { name: "openchat_browser", aliases: [], en: "Browser", ar: "المتصفح" },
+  { name: "openchat_device", aliases: [], en: "Windows device control", ar: "التحكم بجهاز Windows" },
 ]
 const copy = {
   en: { title: "Tools & integrations", help: "Live status of configured tools for this workspace. Install optional tools using the project instructions. Connected does not guarantee the model can use a tool. Approvals remain controlled by the engine.", connected: "Connected", disabled: "Disabled", pending: "Connecting", failed: "Failed", needs_auth: "Sign-in required", missing: "Not configured", loading: "Loading tool status", error: "Could not retrieve tool status", manage: "Manage MCP tools", refresh: "Refresh status", noWorkspace: "Select an existing workspace first.", other: "Other configured tools" },

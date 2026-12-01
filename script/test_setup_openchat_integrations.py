@@ -40,6 +40,19 @@ class SetupTest(unittest.TestCase):
             self.assertTrue(entry["disabled"])
             self.assertEqual(entry["environment"]["OPENCHAT_WHISPER_MODEL"], str(root / "model"))
 
+    def test_device_requires_region_and_stays_disabled(self):
+        self.assertNotIn("device", setup.DEFAULT_INTEGRATIONS)
+        with tempfile.TemporaryDirectory() as directory:
+            kwargs = dict(comfy_port=8188, search_port=8080, font=None, enable=True)
+            with self.assertRaises(ValueError):
+                setup.config_for(Path(directory), ["device"], **kwargs)
+            with self.assertRaises(ValueError):
+                setup.config_for(Path(directory), ["device"], device_region="0,0,2000,1000", **kwargs)
+            entry = setup.config_for(Path(directory), ["device"], device_region="0,0,800,600", **kwargs)["mcp"]["servers"]["openchat_device"]
+            self.assertTrue(entry["disabled"])
+            self.assertFalse(entry["codemode"])
+            self.assertEqual(entry["environment"]["OPENCHAT_DEVICE_REGION"], "0,0,800,600")
+
     def test_config_is_exclusive_and_not_applied(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

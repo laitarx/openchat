@@ -182,6 +182,20 @@ jobs:
           python3 -m venv .venv
           .venv/bin/python -m pip install -r requirements.txt
           .venv/bin/python -m unittest -v test_speech
+  device:
+    if: github.repository == 'laitarx/openchat'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - name: Test device scope and consent without controlling the runner
+        working-directory: integrations/device
+        run: |
+          python3 -m venv .venv
+          .venv/bin/python -m pip install -r requirements.txt
+          .venv/bin/python -m unittest -v test_device
   browser-integration:
     if: github.repository == 'laitarx/openchat'
     runs-on: windows-latest
