@@ -29,6 +29,8 @@ type PersistedWithReady<T> = [
 type PersistTarget = {
   draft?: boolean
   sync?: boolean
+  /** This namespaced store is shared across routes, not just identical page URLs. */
+  syncAcrossViews?: boolean
   storage?: string
   scope?: "window"
   workspaceStorageAliases?: string[]
@@ -690,6 +692,7 @@ export function persisted<S extends Schema.ConstraintCodec<object, unknown>>(
     serialize,
     deserialize: Schema.decodeUnknownSync(json),
     sync: channel ? messageSync(channel) : undefined,
+    syncAcrossViews: config.syncAcrossViews,
     // Drafts take the encoded document itself so large text is externalized without the store
     // re-parsing the serialized form on every save.
     write: draft

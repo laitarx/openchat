@@ -2,6 +2,8 @@ import { expect, test, type Page } from "@playwright/test"
 import {
   REMOTE_SERVER,
   SERVER,
+  draftHref,
+  provider,
   T0,
   expectPath,
   holdRoute,
@@ -495,4 +497,61 @@ test("deleting a session's tab in the customized sidebar removes it from the lis
   await expectSessionTitle(page, second.title)
   // The session the app had loaded must not come back as a recent row, which would open a missing session.
   await expect(sidebar.getByText(first.title)).toHaveCount(0)
+})
+
+test("OpenChat: project notes and assistant presets are isolated by project and server", async ({ page }) => {
+  const a = "C:/OpenCode/ScopeA"
+  const b = "C:/OpenCode/ScopeB"
+  const projectA = project({ id: "proj_scope_a", directory: a })
+  const projectB = project({ id: "proj_scope_b", directory: b })
+  const remoteA = project({ id: "proj_scope_a", directory: a })
+  await mockServers(page, {
+    [SERVER]: { directory: a, project: projectA, projects: [projectA, projectB], provider: provider(), sessions: [], pageMessages: () => ({ items: [] }) },
+    [REMOTE_SERVER]: { directory: a, project: remoteA, projects: [remoteA], provider: provider(), sessions: [], pageMessages: () => ({ items: [] }) },
+  })
+  await seed(page, {
+    locale: "en",
+    servers: [REMOTE_SERVER],
+    usedProjects: { local: ["proj_scope_a", "proj_scope_b"], [REMOTE_SERVER]: ["proj_scope_a"] },
+    tabs: [
+      { draft: "draft_scope_a", directory: a, server: SERVER },
+      { draft: "draft_scope_b", directory: b, server: SERVER },
+      { draft: "draft_scope_remote", directory: a, server: REMOTE_SERVER },
+    ],
+  })
+  const notes = page.getByRole("group", { name: "Project instructions", exact: true })
+  const assistants = page.getByRole("group", { name: "Custom assistants", exact: true })
+  async function open(id: string) {
+    await page.goto(draftHref(id))
+    await expect(page.locator('[data-component="composer-editor"]')).toBeEditable()
+    await page.getByText("Memory & project instructions", { exact: true }).click()
+    await page.getByText("Custom assistants", { exact: true }).click()
+    await expect(notes.getByRole("textbox", { name: /Project instructions/ })).toBeEditable()
+    await expect(assistants.getByRole("combobox")).toBeVisible()
+  }
+  const note = notes.getByRole("textbox", { name: /Project instructions/ })
+  await open("draft_scope_a")
+  await note.fill("Project A only")
+  await notes.getByRole("button", { name: "Save locally" }).click()
+  await assistants.getByRole("textbox", { name: "Assistant name" }).fill("A Assistant")
+  await assistants.getByRole("textbox", { name: "Assistant instructions" }).fill("Only project A")
+  await assistants.getByRole("button", { name: "Save assistant" }).click()
+  await expect(assistants.getByRole("option", { name: "A Assistant" })).toHaveCount(1)
+  await open("draft_scope_b")
+  await expect(note).toHaveValue("")
+  await expect(assistants.getByRole("option", { name: "A Assistant" })).toHaveCount(0)
+  await note.fill("Project B only")
+  await notes.getByRole("button", { name: "Save locally" }).click()
+  await open("draft_scope_remote")
+  await expect(note).toHaveValue("")
+  await expect(assistants.getByRole("option", { name: "A Assistant" })).toHaveCount(0)
+  await note.fill("Remote only")
+  await notes.getByRole("button", { name: "Save locally" }).click()
+  await open("draft_scope_a")
+  await expect(note).toHaveValue("Project A only")
+  await expect(assistants.getByRole("option", { name: "A Assistant" })).toHaveCount(1)
+  await open("draft_scope_b")
+  await expect(note).toHaveValue("Project B only")
+  await open("draft_scope_remote")
+  await expect(note).toHaveValue("Remote only")
 })

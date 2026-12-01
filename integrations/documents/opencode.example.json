@@ -1,0 +1,19 @@
+{
+  "mcp": {
+    "servers": {
+      "documents": {
+        "type": "local",
+        "protocol": "legacy",
+        "command": [
+          "python",
+          "C:/OpenChat/integrations/documents/server.py"
+        ],
+        "environment": {
+          "OPENCHAT_DOCUMENT_ROOT": "C:/OpenChat/documents"
+        },
+        "codemode": false,
+        "disabled": true
+      }
+    }
+  }
+}

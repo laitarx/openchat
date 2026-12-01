@@ -41,6 +41,11 @@ import { BaseBranchPicker } from "./workspace/selector"
 import { NewSessionBrickBreaker } from "./brick-breaker"
 import { NewSessionPinBoard } from "./pin-board"
 import { NewSessionWordmark } from "./wordmark"
+import { OPENCHAT_ENABLED } from "@/openchat/config"
+import { OpenChatQuickActions, OpenChatWelcome } from "@/openchat/welcome"
+import { OpenChatMemory } from "@/openchat/memory"
+import { OpenChatTools } from "@/openchat/tools"
+import "./openchat.css"
 import {
   createWordmarkState,
   selectBrickBreaker,
@@ -66,6 +71,7 @@ export function NewSessionView(props: {
   )
 
   const settings = useSettings()
+  const chatHome = OPENCHAT_ENABLED
 
   const [wordmark, setWordmark] = createSignal(createWordmarkState(false))
   const [logo, setLogo] = createSignal<HTMLDivElement>()
@@ -93,6 +99,7 @@ export function NewSessionView(props: {
       <div
         ref={panel}
         data-component="new-session"
+        data-openchat={chatHome ? "" : undefined}
         data-focus-scope
         class="relative isolate flex-1 min-h-0 overflow-hidden rounded-[10px] bg-v2-background-bg-base shadow-[var(--v2-elevation-raised)]"
       >
@@ -100,15 +107,22 @@ export function NewSessionView(props: {
           active={props.composer.state.drag === "active"}
           input={props.composer.model.selection.current()?.capabilities.input}
         />
-        <div class="absolute inset-x-0 top-[25.375%] flex justify-center px-6">
-          <div class={NEW_SESSION_CONTENT_WIDTH}>
-            <NewSessionWordmark
-              ref={setLogo}
-              state={wordmark}
-              onEvent={dispatchWordmark}
-              play
-              sound={settings.sounds.interfaceEnabled}
-            />
+        <div data-scrollable={chatHome ? "" : undefined} class={chatHome ? "openchat-landing-content" : "absolute inset-x-0 top-[25.375%] flex justify-center px-6"}>
+          <div class={chatHome ? "w-full max-w-[760px] px-0" : NEW_SESSION_CONTENT_WIDTH}>
+            <Show
+              when={chatHome}
+              fallback={
+                <NewSessionWordmark
+                  ref={setLogo}
+                  state={wordmark}
+                  onEvent={dispatchWordmark}
+                  play
+                  sound={settings.sounds.interfaceEnabled}
+                />
+              }
+            >
+              <OpenChatWelcome />
+            </Show>
             <div class="mt-8 flex flex-col gap-3">
               <div data-slot="new-session-composer" class="flex flex-col gap-1">
                 <div class="relative z-10">
@@ -129,6 +143,15 @@ export function NewSessionView(props: {
               </div>
               <Show when={props.project.empty()}>
                 <PromptProjectAddButton controller={props.project} />
+              </Show>
+              <Show when={chatHome}>
+                <OpenChatQuickActions composer={props.composer} />
+                <OpenChatMemory composer={props.composer} directory={props.workspace.project.root} />
+                <OpenChatTools directory={() => {
+                  const selection = props.workspace.selection.value()
+                  if (selection === "create") return undefined
+                  return selection === "main" ? props.workspace.project.root() || undefined : selection
+                }} />
               </Show>
             </div>
           </div>

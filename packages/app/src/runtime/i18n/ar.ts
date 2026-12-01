@@ -1,4 +1,6 @@
 export const dict = {
+  "openchat.recall.approve": "استخدام هذه الذكريات في الإرسال التالي",
+  "openchat.recall.help": "ستُضاف الذكريات الشخصية المعروضة فقط إلى الرسالة التالية للنموذج المحدد. الخيار غير مفعّل افتراضيًا، ويتطلب تعديل المسودة أو الذكريات المطابقة موافقة جديدة.",
   "desktop.menu.app": "OpenCode",
   "desktop.menu.file": "ملف",
   "desktop.menu.edit": "تحرير",

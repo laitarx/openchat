@@ -28,6 +28,11 @@ import type { ComposerDelivery, ComposerQuoteAnchor } from "@opencode/plugin/gui
 import { useWorkspaceLocation } from "@/workspaces/location"
 import { requireServerKey, sessionHref } from "@/shell/routes/session"
 import { useComposerCommands } from "@/composer/commands"
+import { Dialog, DialogBody, DialogHeader, DialogTitle } from "@opencode/ui/dialog"
+import { OPENCHAT_ENABLED } from "@/openchat/config"
+import { OpenChatMemory } from "@/openchat/memory"
+import { OpenChatTools } from "@/openchat/tools"
+import { memoryCandidate } from "@/openchat/memory-capture"
 import { useSessionCommands } from "../commands/use-session-commands"
 import type { SessionModel } from "../model"
 import type { SessionScreenLayout } from "../screen-layout"
@@ -368,6 +373,59 @@ export function createActiveSessionRegion(input: {
           : undefined,
     ),
   )
+
+  if (OPENCHAT_ENABLED) {
+    command.register("openchat-tools", () => [{
+      id: "openchat.tools",
+      category: "OpenChat",
+      title: language.locale() === "ar" ? "الأدوات والتكاملات" : "Tools & integrations",
+      slash: "openchat-tools",
+      disabled: !input.visible(),
+      onSelect: () => {
+        const directory = location().directory
+        if (!directory || !input.visible()) return
+        void dialog.show(() => (
+          <Dialog size="large" fit>
+            <DialogHeader closeLabel={language.t("common.close")}>
+              <DialogTitle>{language.locale() === "ar" ? "الأدوات والتكاملات" : "Tools & integrations"}</DialogTitle>
+            </DialogHeader>
+            <DialogBody class="p-4"><OpenChatTools directory={() => directory} /></DialogBody>
+          </Dialog>
+        ))
+      },
+    }])
+
+    const memoryTitle = () => language.locale() === "ar" ? "الذاكرة وتعليمات المشروع" : "Memory & project instructions"
+    const editableMemory = () => {
+      const current = active()
+      return !!current && current.region.showComposer() && !current.region.child() && !current.queue.editing() && !current.queue.undoing()
+    }
+    command.register("openchat-memory", () => [
+      {
+        id: "openchat.memory",
+        category: "OpenChat",
+        title: memoryTitle(),
+        slash: "openchat-memory",
+        disabled: !editableMemory(),
+        onSelect: () => {
+          const current = active()
+          if (!current || !editableMemory()) return
+          const directory = location().current?.project.canonical ?? location().directory
+          const candidate = memoryCandidate(input.timeline.lastUserMessage()?.text)
+          void dialog.show(() => (
+            <Dialog size="large" fit>
+              <DialogHeader closeLabel={language.t("common.close")}>
+                <DialogTitle>{memoryTitle()}</DialogTitle>
+              </DialogHeader>
+              <DialogBody class="min-h-0 overflow-y-auto">
+                <OpenChatMemory composer={current.composer} directory={() => directory} candidate={candidate} expanded allowed={() => active() === current && editableMemory()} onInserted={() => dialog.close()} />
+              </DialogBody>
+            </Dialog>
+          ))
+        },
+      },
+    ])
+  }
 
   const focusPrompt = () => {
     if (!promptRef) return

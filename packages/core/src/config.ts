@@ -3,7 +3,9 @@ export * as Config from "./config.js"
 import { makeLocationNode } from "@opencode/util/effect/app-node"
 import path from "path"
 import { isDeepStrictEqual } from "node:util"
+import { isRecord } from "@opencode/util/record"
 import { applyEdits, modify, type ParseError, parse } from "jsonc-parser"
+import * as nodeFS from "node:fs/promises"
 import { Context, Effect, FiberHandle, FiberMap, Layer, Option, PubSub, Ref, Schema, Semaphore, Stream } from "effect"
 import { Directory, Document, Info, type Patch, type Entry, Event } from "@opencode/schema/config"
 import { App } from "./app.js"
@@ -523,18 +525,130 @@ export const layer = (options?: Options) =>
       const update = Effect.fn("Config.update")(
         function* (patch: Patch) {
           const directory = initial.global ?? AbsolutePath.make(globalService.config)
+          if (patch.openchat_skill_remove) {
+            if (patch.shell !== undefined || patch.openchat_mcp_add || patch.openchat_mcp_manage || patch.openchat_skill_install || patch.openchat_artifacts !== undefined)
+              return yield* Effect.die(new Error("Remove skill separately"))
+            const { name, manifest } = patch.openchat_skill_remove
+            yield* Effect.tryPromise({
+              try: async () => {
+                if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name) || name.length > 64 ||
+                    /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(name) || manifest.length > 18000 ||
+                    !manifest.startsWith("---\nname: " + JSON.stringify(name) + "\ndescription: ") ||
+                    !manifest.includes("\ndisable-model-invocation: true\n---\n\n"))
+                  throw new Error("Invalid instruction-only skill")
+                const base = await nodeFS.realpath(directory)
+                const skills = path.join(base, "skills"), target = path.join(skills, name), file = path.join(target, "SKILL.md")
+                for (const folder of [skills, target]) {
+                  const stat = await nodeFS.lstat(folder)
+                  if (!stat.isDirectory() || stat.isSymbolicLink() || await nodeFS.realpath(folder) !== folder)
+                    throw new Error("Refusing linked skill directory")
+                }
+                const names = await nodeFS.readdir(target)
+                if (names.length !== 1 || names[0] !== "SKILL.md") throw new Error("Skill contains additional files")
+                const stat = await nodeFS.lstat(file)
+                if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1 || stat.size > 72000 ||
+                    await nodeFS.readFile(file, "utf8") !== manifest)
+                  throw new Error("Skill changed or cannot be safely removed")
+                await nodeFS.unlink(file)
+                await nodeFS.rmdir(target)
+              },
+              catch: (cause) => new FSUtil.FileSystemError({ method: "config.update", cause }),
+            })
+            yield* requestReload
+            return
+          }
+          if (patch.openchat_skill_install) {
+            if (patch.shell !== undefined || patch.openchat_mcp_add || patch.openchat_mcp_manage || patch.openchat_artifacts !== undefined)
+              return yield* Effect.die(new Error("Install skill separately"))
+            const draft = patch.openchat_skill_install
+            yield* Effect.tryPromise({
+              try: async () => {
+                const name = draft.name.trim(), description = draft.description.trim(), instructions = draft.instructions.trim()
+                if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name) || name.length > 64 ||
+                    /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(name) ||
+                    !description || description.length > 500 || /[\r\n\u0000-\u001f]/u.test(description) ||
+                    !instructions || instructions.length > 16000 || /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/u.test(instructions))
+                  throw new Error("Invalid skill draft")
+                await nodeFS.mkdir(directory, { recursive: true })
+                const base = await nodeFS.realpath(directory)
+                const skills = path.join(base, "skills")
+                await nodeFS.mkdir(skills, { recursive: true })
+                if ((await nodeFS.lstat(skills)).isSymbolicLink() || await nodeFS.realpath(skills) !== skills)
+                  throw new Error("Refusing linked skills directory")
+                const target = path.join(skills, name)
+                // Exclusive directory creation protects existing skills, including links.
+                await nodeFS.mkdir(target)
+                const manifest = ["---", "name: " + JSON.stringify(name), "description: " + JSON.stringify(description),
+                  "disable-model-invocation: true", "---", "", instructions.replace(/\r\n?/g, "\n"), ""].join("\n")
+                await nodeFS.writeFile(path.join(target, "SKILL.md"), manifest, { flag: "wx", mode: 0o600 })
+              },
+              catch: (cause) => new FSUtil.FileSystemError({ method: "config.update", cause }),
+            })
+            yield* requestReload
+            return
+          }
           const candidates = ConfigDiscovery.names.map((name) => path.join(directory, name))
           const filepath =
             (yield* Effect.filter(candidates, fs.isFile)).at(-1) ?? path.join(directory, "opencode.jsonc")
           const text = (yield* fs.readFileStringSafe(filepath)) ?? "{}\n"
           const updated = yield* Effect.try({
-            try: () =>
-              applyEdits(
-                text,
-                modify(text, ["shell"], patch.shell ?? undefined, {
-                  formattingOptions: { tabSize: 2, insertSpaces: true },
-                }),
-              ),
+            try: () => {
+              const errors: ParseError[] = []
+              const document: unknown = parse(text, errors, { allowTrailingComma: true })
+              if (errors.length || !isRecord(document))
+                throw new Error("Invalid global configuration; refusing to overwrite")
+              const options = { formattingOptions: { tabSize: 2, insertSpaces: true } }
+              let next = text
+              if (patch.openchat_artifacts !== undefined) {
+                if (patch.openchat_mcp_add || patch.openchat_mcp_manage || patch.shell !== undefined) throw new Error("Set artifacts separately")
+                if (document.experimental !== undefined && !isRecord(document.experimental)) throw new Error("Invalid experimental config")
+                next = applyEdits(next, modify(next, ["experimental", "artifacts"], patch.openchat_artifacts, options))
+              }
+              if (patch.shell !== undefined)
+                next = applyEdits(next, modify(next, ["shell"], patch.shell ?? undefined, options))
+              if (patch.openchat_mcp_add) {
+                const { name, url } = patch.openchat_mcp_add
+                const endpoint = new URL(url)
+                if (!/^openchat_[a-z][a-z0-9_]{0,79}$/.test(name) || url.length > 500 || /[{}\s]/u.test(url) ||
+                    endpoint.protocol !== "https:" || endpoint.username || endpoint.password || endpoint.hash ||
+                    (endpoint.search && endpoint.href !== "https://mcp.supabase.com/mcp?read_only=true"))
+                  throw new Error("Invalid disabled remote MCP registration")
+                const mcp = document.mcp
+                if (mcp !== undefined && !isRecord(mcp)) throw new Error("Invalid existing MCP configuration")
+                const servers = mcp?.servers
+                if (servers !== undefined && !isRecord(servers)) throw new Error("Invalid existing MCP server configuration")
+                if (Object.hasOwn(servers ?? {}, name) ||
+                    configs.some((entry) => entry.type === "document" && Object.hasOwn(entry.info.mcp?.servers ?? {}, name)))
+                  throw new Error("MCP name already exists; refusing to replace")
+                next = applyEdits(next, modify(next, ["mcp", "servers", name], {
+                  type: "remote", url, disabled: true, protocol: "auto",
+                }, options))
+              }
+              if (patch.openchat_mcp_manage) {
+                if (patch.openchat_mcp_add || patch.shell !== undefined) throw new Error("Manage MCP separately")
+                const { name, url, path: expectedPath, disabled, action } = patch.openchat_mcp_manage
+                if (expectedPath !== filepath || !/^openchat_[a-z][a-z0-9_]{0,79}$/.test(name))
+                  throw new Error("Only the selected global OpenChat configuration can be managed")
+                const endpoint = new URL(url)
+                if (endpoint.protocol !== "https:" || endpoint.username || endpoint.password || endpoint.hash ||
+                    /[{}\s]/u.test(url) || url.length > 500 ||
+                    (endpoint.search && endpoint.href !== "https://mcp.supabase.com/mcp?read_only=true"))
+                  throw new Error("Invalid managed remote MCP endpoint")
+                const mcp = document.mcp
+                const servers = isRecord(mcp) ? mcp.servers : undefined
+                const entry = isRecord(servers) && Object.hasOwn(servers, name) ? servers[name] : undefined
+                if (!isRecord(entry) || !isDeepStrictEqual(entry, { type: "remote", url, disabled, protocol: "auto" }))
+                  throw new Error("MCP configuration changed or is not a simple OpenChat registration")
+                if (configs.some((item) => item.type === "document" && item.path !== filepath &&
+                    Object.hasOwn(item.info.mcp?.servers ?? {}, name)))
+                  throw new Error("MCP is also declared in another configuration")
+                if (action === "remove" && !disabled) throw new Error("Disable the saved registration before removing")
+                const key = ["mcp", "servers", name]
+                next = applyEdits(next, modify(next, action === "remove" ? key : [...key, "disabled"],
+                  action === "remove" ? undefined : action === "disable", options))
+              }
+              return next
+            },
             catch: (cause) => new FSUtil.FileSystemError({ method: "config.update", cause }),
           })
           yield* fs.writeWithDirs(filepath, updated.endsWith("\n") ? updated : `${updated}\n`)

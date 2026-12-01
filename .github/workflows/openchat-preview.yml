@@ -1,0 +1,297 @@
+name: OpenChat preview checks
+
+on:
+  push:
+    branches: [openchat-foundation]
+  pull_request:
+    branches: [dev]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: openchat-preview-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  app:
+    if: github.repository == 'laitarx/openchat'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version-file: package.json
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+      - name: Check app types
+        working-directory: packages/app
+        run: bun run typecheck:tsc
+      - name: Run focused OpenChat tests
+        working-directory: packages/app
+        run: bun test --conditions=browser --isolate --preload ../ui/test/solid-jsx.ts --preload ./happydom.ts ./src/openchat ./src/settings/model.test.ts ./src/runtime/persistence/persist.test.ts
+      - name: Build frontend
+        working-directory: packages/app
+        run: bun run build
+      - name: Test isolated launcher and authenticated source server
+        env:
+          OPENCHAT_TEST_LAUNCH: "1"
+        working-directory: script
+        run: python3 -m unittest -v test_start_openchat
+      - name: Install Chromium
+        working-directory: packages/app
+        run: bun x playwright install --with-deps chromium
+      - name: Browser smoke tests (mock server)
+        working-directory: packages/app
+        run: bun run test:e2e:built --project chromium --grep "OpenChat:" --workers 1 --retries 0
+      - name: Existing application regression coverage
+        working-directory: packages/app
+        run: >
+          bun run test:e2e:built --project chromium --workers 2 --retries 0
+          e2e/user-story/model-selection-flow.spec.ts
+          e2e/regression/automations.spec.ts
+          e2e/regression/mcp-workspace-toggle.spec.ts
+          e2e/regression/mobile-composer-submit-focus.spec.ts
+          e2e/regression/mobile-model-pickers.spec.ts
+          e2e/regression/session-websearch-dock.spec.ts
+          e2e/regression/session-queue.spec.ts
+  comfyui:
+    if: github.repository == 'laitarx/openchat'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - name: Validate bridge syntax and config
+        run: |
+          python3 -m py_compile integrations/comfyui/server.py
+          python3 -m json.tool integrations/comfyui/opencode.example.json > /dev/null
+      - name: Test media bridge over fixture HTTP
+        working-directory: integrations/comfyui
+        run: |
+          python3 -m venv .venv
+          .venv/bin/python -m pip install -r requirements.txt
+          .venv/bin/python -m unittest -v test_comfyui
+  documents:
+    if: github.repository == 'laitarx/openchat'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - name: Check integration setup script
+        working-directory: script
+        run: python3 -m unittest -v test_setup_openchat_integrations test_discover_local_models
+      - name: Install local OCR engine
+        run: sudo apt-get update && sudo apt-get install -y tesseract-ocr tesseract-ocr-eng fonts-dejavu-core
+      - name: Test document tools
+        working-directory: integrations/documents
+        run: |
+          python3 -m venv .venv
+          .venv/bin/python -m pip install -r requirements.txt
+          .venv/bin/python -m unittest -v test_documents test_mcp_transport test_ocr
+  engine:
+    if: github.repository == 'laitarx/openchat'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version-file: package.json
+      - name: Install source dependencies
+        run: bun install --frozen-lockfile
+      - name: Install optional document and speech integration dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y espeak-ng
+          echo "OPENCHAT_TEST_ESPEAK=1" >> "$GITHUB_ENV"
+          python3 -m venv "$RUNNER_TEMP/openchat-python"
+          "$RUNNER_TEMP/openchat-python/bin/python" -m pip install -r integrations/documents/requirements.txt
+          echo "OPENCHAT_TEST_PYTHON=$RUNNER_TEMP/openchat-python/bin/python" >> "$GITHUB_ENV"
+      - name: Test real OpenCode MCP registry
+        working-directory: packages/core
+        run: bun run script/test.ts test/mcp/openchat-documents.test.ts
+      - name: Embedded web UI security and media policy regressions
+        working-directory: packages/cli
+        run: bun run test test/web-ui.test.ts
+      - name: Core session, provider transport and automation regressions
+        working-directory: packages/core
+        run: >
+          bun run script/test.ts
+          test/session-archive.test.ts
+          test/session-search.test.ts
+          test/session-revert.test.ts
+          test/session-model-transport-live.test.ts
+          test/session-runner-retry.test.ts
+          test/automation.test.ts
+          test/automation-event.test.ts
+      - name: Real server automation and durable job regression tests
+        working-directory: packages/server
+        run: bun run ../core/script/test.ts test/automation.test.ts test/job.test.ts test/config.test.ts
+  search:
+    if: github.repository == 'laitarx/openchat'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - name: Test search tools
+        working-directory: integrations/search
+        run: |
+          python3 -m venv .venv
+          .venv/bin/python -m pip install -r requirements.txt
+          .venv/bin/python -m unittest -v test_search test_source_reader test_research
+  python-sandbox:
+    if: github.repository == 'laitarx/openchat'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - name: Test bounded Python containers
+        working-directory: integrations/python
+        env:
+          OPENCHAT_TEST_DOCKER: "1"
+        run: |
+          python3 -m venv .venv
+          .venv/bin/python -m pip install -r requirements.txt
+          docker pull python:3.12-slim
+          .venv/bin/python -m unittest -v test_python
+  speech:
+    if: github.repository == 'laitarx/openchat'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - name: Test optional speech integration
+        working-directory: integrations/speech
+        run: |
+          python3 -m venv .venv
+          .venv/bin/python -m pip install -r requirements.txt
+          .venv/bin/python -m unittest -v test_speech
+  device:
+    if: github.repository == 'laitarx/openchat'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - name: Test device scope and consent without controlling the runner
+        working-directory: integrations/device
+        run: |
+          python3 -m venv .venv
+          .venv/bin/python -m pip install -r requirements.txt
+          .venv/bin/python -m unittest -v test_device
+  browser-integration:
+    if: github.repository == 'laitarx/openchat'
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - name: Install reviewed browser MCP release and Chromium
+        shell: pwsh
+        run: |
+          npm install --prefix "$env:RUNNER_TEMP/openchat-browser" --save-exact @playwright/mcp@0.0.81
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node "$env:RUNNER_TEMP/openchat-browser/node_modules/playwright/cli.js" install chromium
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "OPENCHAT_PLAYWRIGHT_CLI=$env:RUNNER_TEMP/openchat-browser/node_modules/@playwright/mcp/cli.js" >> $env:GITHUB_ENV
+      - name: Test browser MCP with Chromium sandbox enabled
+        working-directory: integrations/browser
+        shell: pwsh
+        run: |
+          python -m venv .venv
+          .venv/Scripts/python.exe -m pip install 'mcp>=1.12,<2'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          .venv/Scripts/python.exe -m unittest -v test_browser
+  windows-portable:
+    if: github.repository == 'laitarx/openchat' && github.event_name == 'push'
+    runs-on: windows-latest
+    timeout-minutes: 35
+    env:
+      OPENCODE_CHANNEL: openchat
+      OPENCODE_VERSION: 0.0.0-openchat-preview
+      VITE_OPENCHAT_CHAT_HOME: "1"
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version-file: package.json
+      - name: Install pinned dependencies
+        run: bun install --frozen-lockfile
+      - name: Compile upstream engine with embedded OpenChat web UI
+        working-directory: packages/cli
+        run: bun run script/build.ts --single --skip-install
+      - name: Assemble unsigned portable preview
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path "$env:RUNNER_TEMP/OpenChatPortable" | Out-Null
+          Copy-Item packages/cli/dist/cli-windows-x64/bin/opencode.exe "$env:RUNNER_TEMP/OpenChatPortable/openchat-engine.exe"
+          Copy-Item script/windows-portable/* "$env:RUNNER_TEMP/OpenChatPortable/"
+          Copy-Item LICENSE "$env:RUNNER_TEMP/OpenChatPortable/LICENSE"
+          "OPENCHAT_TEST_PORTABLE_EXE=$env:RUNNER_TEMP/OpenChatPortable/openchat-engine.exe" >> $env:GITHUB_ENV
+      - name: Test compiled server and embedded UI
+        working-directory: script
+        env:
+          OPENCHAT_TEST_LAUNCH: "1"
+        run: python -m unittest -v test_start_openchat
+      - name: Create preview archive and SHA256
+        shell: pwsh
+        run: |
+          Compress-Archive -Path "$env:RUNNER_TEMP/OpenChatPortable/*" -DestinationPath "$env:RUNNER_TEMP/OpenChat-Windows-x64.zip"
+          (Get-FileHash "$env:RUNNER_TEMP/OpenChat-Windows-x64.zip" -Algorithm SHA256).Hash | Set-Content "$env:RUNNER_TEMP/OpenChat-Windows-x64.sha256"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: OpenChat-Windows-x64-preview
+          path: |
+            ${{ runner.temp }}/OpenChat-Windows-x64.zip
+            ${{ runner.temp }}/OpenChat-Windows-x64.sha256
+          if-no-files-found: error
+          retention-days: 14
+  live-ollama:
+    if: github.repository == 'laitarx/openchat' && github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version-file: package.json
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+      - name: Start real local Ollama and pull a tiny public model
+        run: |
+          docker run -d --rm --name openchat-ollama -p 127.0.0.1:11434:11434 -e OLLAMA_NO_CLOUD=1 -e OLLAMA_NUM_PARALLEL=1 ollama/ollama:0.40.18
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:11434/api/version; then break; fi
+            sleep 2
+          done
+          docker exec openchat-ollama ollama pull smollm2:135m
+      - name: Exercise the real OpenCode session API against Ollama
+        working-directory: packages/server
+        env:
+          OPENCHAT_TEST_OLLAMA: "1"
+        run: bun run ../core/script/test.ts test/openchat-ollama-live.test.ts
+      - name: Stop local model service
+        if: always()
+        run: docker rm -f openchat-ollama || true

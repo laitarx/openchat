@@ -6,6 +6,8 @@ import { Context, Effect, Fiber, type JsonSchema, Layer, Option, PubSub, Schema,
 import { makeLocationNode } from "@opencode/util/effect/app-node"
 import { extension } from "mime-types"
 import { Bus } from "../bus.js"
+import { BlobStore } from "../blob-store.js"
+import { downloadKind, openchatDownload } from "./openchat-download.js"
 
 import { Mcp } from "../mcp/index.js"
 import { Mime } from "../mime.js"
@@ -42,6 +44,7 @@ export const layer = Layer.effect(
     const bus = yield* Bus.Service
     const permission = yield* Permission.Service
     const toolOutput = yield* ToolOutput.Service
+    const blobs = yield* BlobStore.Service
     const lock = Semaphore.makeUnsafe(1)
     let discovered: Mcp.Tool[] = []
 
@@ -89,9 +92,21 @@ export const layer = Layer.effect(
                             .join("\n")
                             .trim() || "MCP tool returned an error",
                       })
-                    const content = yield* Effect.forEach(result.content, (part) => toContent(part, toolOutput))
+                    // Narrowly scoped exports are download-only, never provider attachments.
+                    const download = openchatDownload(tool.server, tool.name, result.content)
+                    if (downloadKind(tool.server, tool.name) && !download)
+                      return yield* new ToolFailure({ message: "Invalid OpenChat download resource" })
+                    const stored = download
+                      ? yield* blobs.write(Stream.make(download.bytes)).pipe(
+                          Effect.mapError((error) => new ToolFailure({ message: error.message })),
+                        )
+                      : undefined
+                    const content = download && stored
+                      ? [{ type: "text" as const, text: `${download.kind === "document" ? "Document" : "Media"} "${download.name}" is available in Conversation files (download expires after seven days).` }]
+                      : yield* Effect.forEach(result.content, (part) => toContent(part, toolOutput))
                     const text = content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n")
                     const output = () => {
+                      if (download) return text
                       if (result.structured !== undefined) return result.structured
                       if (text === "") return null
                       // Agents assume JSON returned as text is already an object, so parse it when the server declares no schema.
@@ -102,6 +117,7 @@ export const layer = Layer.effect(
                     return {
                       output: output(),
                       ...(content.length === 0 ? {} : { content }),
+                      ...(download && stored ? { metadata: { openchatDownload: { id: stored.id, name: download.name, mime: download.mime, bytes: stored.bytes } } } : {}),
                     }
                   }).pipe(
                     Effect.mapError((error) => {
@@ -173,5 +189,5 @@ const toContent = Effect.fnUntraced(function* (part: Mcp.ToolResultContent, tool
 export const node = makeLocationNode({
   service: Service,
   layer,
-  deps: [Tool.node, Mcp.node, Bus.node, Permission.node, ToolOutput.node],
+  deps: [Tool.node, Mcp.node, Bus.node, Permission.node, ToolOutput.node, BlobStore.node],
 })

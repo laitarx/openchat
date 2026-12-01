@@ -43,6 +43,7 @@ export function persistStore<T extends object>(input: {
   serialize: (value: T) => string
   deserialize: (raw: string) => T
   sync?: PersistenceSyncAPI
+  syncAcrossViews?: boolean
   delay?: number
   /** Replaces `storage.setItem` for stores whose storage can take the value itself; rejects when it fails. */
   write?: (value: T, serialized: string) => Promise<void>
@@ -135,7 +136,7 @@ export function persistStore<T extends object>(input: {
   }
 
   input.sync?.[0]((data) => {
-    if (data.key !== input.name || (data.url ?? location.href) !== location.href) return
+    if (data.key !== input.name || (!input.syncAcrossViews && (data.url ?? location.href) !== location.href)) return
 
     if (!data.newValue) return
     dispatch({ type: "remote.received", raw: data.newValue })

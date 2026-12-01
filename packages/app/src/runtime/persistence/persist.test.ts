@@ -9,7 +9,7 @@ const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 type State = { count: number; label: string }
 
-function setup(input: { initial?: string | null; delay?: number; sync?: PersistenceSyncAPI }) {
+function setup(input: { initial?: string | null; delay?: number; sync?: PersistenceSyncAPI; syncAcrossViews?: boolean }) {
   const writes: string[] = []
 
   return createRoot((dispose) => {
@@ -29,6 +29,7 @@ function setup(input: { initial?: string | null; delay?: number; sync?: Persiste
       serialize: JSON.stringify,
       deserialize: JSON.parse,
       sync: input.sync,
+      syncAcrossViews: input.syncAcrossViews,
       delay: input.delay ?? 10,
     })
 
@@ -65,6 +66,19 @@ describe("persistStore", () => {
     value.persist.flush()
     expect(value.writes).toEqual([])
     value.dispose()
+  })
+
+  test("only explicitly route-independent stores accept cross-view broadcasts", () => {
+    for (const syncAcrossViews of [false, true]) {
+      const listeners: PersistenceSyncCallback[] = []
+      const value = setup({ syncAcrossViews, sync: [(subscriber) => listeners.push(subscriber), () => {}] })
+      const url = "https://another.example/another-conversation"
+      listeners[0]!({ key: "other", url, newValue: JSON.stringify({ count: 1, label: "wrong key" }), timeStamp: 0 })
+      expect(value.store.count).toBe(0)
+      listeners[0]!({ key: "state", url, newValue: JSON.stringify({ count: 3, label: "shared" }), timeStamp: 0 })
+      expect(value.store.count).toBe(syncAcrossViews ? 3 : 0)
+      value.dispose()
+    }
   })
 
   test("applies another window's value when clean and ignores it while dirty", () => {

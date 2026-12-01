@@ -1,0 +1,26 @@
+/* Only the draft landing is affected. The session timeline and its scroll geometry stay upstream. */
+[data-component="new-session"][data-openchat] {
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.openchat-landing-content {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  overflow-y: auto;
+  padding: clamp(24px, 18vh, 168px) clamp(12px, 4vw, 32px) 64px;
+}
+
+[data-component="new-session"][data-openchat] [data-component="composer"] {
+  border-radius: 24px;
+  box-shadow: inset 0 0 0 1px var(--v2-border-border-muted), var(--v2-elevation-raised);
+}
+
+@media (max-height: 600px) {
+  .openchat-landing-content {
+    padding-block-start: 24px;
+  }
+}

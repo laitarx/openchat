@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test"
 import { Schema } from "effect"
 import { timelinePresets } from "@opencode/session-ui/timeline/detail"
 import { Persistence } from "@/runtime/persistence/schema"
+import { OPENCHAT_ENABLED } from "@/openchat/config"
 import {
   settingsSchema,
   settingsPersistence,
@@ -112,7 +113,7 @@ describe("settings schema", () => {
         mono: "",
         sans: "",
         terminal: "",
-        tabLayout: "horizontal",
+        tabLayout: OPENCHAT_ENABLED ? "vertical" : "horizontal",
         reduceMotion: "system",
       },
       keybinds: {},

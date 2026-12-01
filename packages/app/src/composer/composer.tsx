@@ -1,4 +1,4 @@
-import { Show, createEffect, createMemo, createSignal, onCleanup, untrack } from "solid-js"
+import { For, Show, createEffect, createMemo, createSignal, onCleanup, untrack } from "solid-js"
 import { makeEventListener } from "@solid-primitives/event-listener"
 import { createMediaQuery } from "@solid-primitives/media"
 import { Button } from "@opencode/ui/button"
@@ -13,6 +13,8 @@ import { DialogSelectModelUnpaid } from "@/providers/models/unpaid"
 import { formatKeybind, useCommand } from "@/shell/commands/command"
 import { useLanguage } from "@/runtime/i18n/language"
 import type { ComposerModel } from "./model"
+import { OPENCHAT_ENABLED } from "@/openchat/config"
+import { OpenChatTaskModels } from "@/openchat/task-model-panel"
 import type { ComposerModelLabel } from "./model-label"
 import {
   createModelChipState,
@@ -86,6 +88,23 @@ export function Composer(props: {
           />
         }
       />
+      <Show when={OPENCHAT_ENABLED && !props.readOnly && props.model.mode() === "normal"}>
+        <OpenChatTaskModels composer={props.model} />
+      </Show>
+      <Show when={!props.readOnly && props.model.openchatRecall} keyed>
+        {(recall) => (
+          <Show when={recall.entries().length > 0}>
+            <section class="flex flex-col gap-1 rounded-lg border border-v2-border-border-muted p-2 text-xs" aria-label={language.t("openchat.recall.approve")}>
+              <label class="flex items-center gap-2">
+                <input type="checkbox" checked={recall.selected()} onChange={(event) => recall.select(event.currentTarget.checked)} />
+                {language.t("openchat.recall.approve")}
+              </label>
+              <p class="text-v2-text-text-muted">{language.t("openchat.recall.help")}</p>
+              <For each={recall.entries()}>{(entry) => <p dir="auto" class="whitespace-pre-wrap break-words">{entry}</p>}</For>
+            </section>
+          </Show>
+        )}
+      </Show>
     </div>
   )
 }

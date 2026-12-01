@@ -22,6 +22,11 @@ import { sideTabShortcuts } from "@/runtime/plugin/closed-tabs"
 import { useTabs } from "@/shell/tabs/tabs"
 import { notifySessionTabsRemoved } from "@/shell/titlebar/session-events"
 import { useQueryClient } from "@tanstack/solid-query"
+import { OPENCHAT_ENABLED } from "@/openchat/config"
+import { useOpenChatSpeech } from "@/openchat/speech"
+import { collectOutputFiles, fetchOutputFiles, loadOutputAttachment } from "@/openchat/output-files"
+import { OpenChatOutputLibrary } from "@/openchat/output-library"
+import { fetchTranscript, saveTranscript } from "@/openchat/transcript"
 import {
   createCloseTabGuardState,
   createSessionCommandsState,
@@ -748,7 +753,69 @@ export const useSessionCommands = (actions: SessionCommandContext) => {
     }),
   ]
 
+  const speech = OPENCHAT_ENABLED
+    ? useOpenChatSpeech({
+        messages: () => {
+          const id = actions.session.identity.params.id
+          return id ? data.session.message.list(id) ?? [] : []
+        },
+        revertID: () => actions.session.data.info()?.revert?.messageID,
+        sessionKey: actions.session.identity.sessionKey,
+      })
+    : undefined
+
+  const [exportingTranscript, setExportingTranscript] = createSignal(false)
+  let transcriptController: AbortController | undefined
+  const cancelTranscript = () => {
+    transcriptController?.abort()
+    transcriptController = undefined
+    setExportingTranscript(false)
+  }
+  createEffect(on(actions.session.identity.sessionKey, cancelTranscript, { defer: true }))
+  onCleanup(cancelTranscript)
+
+  async function exportTranscript() {
+    const id = actions.session.identity.params.id
+    if (!id || exportingTranscript()) return
+    const controller = new AbortController()
+    transcriptController = controller
+    setExportingTranscript(true)
+    const ar = language.locale() === "ar"
+    try {
+      const content = await fetchTranscript(serverSDK.api, id, controller.signal, ar)
+      if (controller.signal.aborted) return
+      const saved = await saveTranscript(platform, content)
+      if (saved && !controller.signal.aborted) showToast({ variant: "success", title: ar ? "تم تصدير نص المحادثة" : "Conversation text exported" })
+    } catch {
+      if (!controller.signal.aborted) showToast({ variant: "error", title: ar ? "تعذر تصدير المحادثة أو تجاوزت الحد" : "Conversation export failed or exceeded its limit" })
+    } finally {
+      if (transcriptController === controller) cancelTranscript()
+    }
+  }
+
   const messageCmds = () => [
+    ...(OPENCHAT_ENABLED ? [{
+      id: "openchat.transcript",
+      title: language.locale() === "ar" ? "تصدير نص المحادثة" : "Export conversation text",
+      category: "OpenChat",
+      slash: "export-text",
+      disabled: !actions.session.identity.params.id || exportingTranscript(),
+      onSelect: exportTranscript,
+    } satisfies CommandOption] : []),
+    ...(speech ? speech.commands() : []),
+    ...(OPENCHAT_ENABLED ? [{
+      id: "openchat.files",
+      title: language.locale() === "ar" ? "ملفات المحادثة" : "Conversation files",
+      category: "OpenChat",
+      slash: "openchat-files",
+      disabled: !actions.session.identity.params.id,
+      onSelect: () => {
+        const id = actions.session.identity.params.id
+        if (!id) return
+        const files = collectOutputFiles(id, data.session.message.list(id) ?? [], actions.session.data.info()?.revert?.messageID)
+        void dialog.show(() => <OpenChatOutputLibrary files={files} load={(file, signal) => serverSDK.toolFiles.load(file, signal)} loadBlob={(id, signal) => serverSDK.api.experimental.blob.get({ id }, { signal })} loadHistory={(signal) => fetchOutputFiles(serverSDK.api, id, signal)} loadAttachment={(file, signal) => loadOutputAttachment(serverSDK.api, file, signal)} />)
+      },
+    } satisfies CommandOption] : []),
     sessionCommand({
       id: "session.jumpToMessage",
       title: language.t("dialog.jump.title"),

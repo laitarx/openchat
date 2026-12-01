@@ -1,3 +1,4 @@
+import { OPENCHAT_ENABLED } from "@/openchat/config"
 import { createEffect, createMemo, createSignal, Match, on, onCleanup, Show, Switch, untrack } from "solid-js"
 import { Portal } from "solid-js/web"
 import { useLocation } from "@solidjs/router"
@@ -416,7 +417,7 @@ export function Titlebar(props: { verticalTabs?: { mount?: HTMLElement } }) {
             )
 
             const homeLabel = () =>
-              language.t(settings.appearance.navigationPrototype() ? "sidebar.sessions" : "home.title")
+              language.t(OPENCHAT_ENABLED || settings.appearance.navigationPrototype() ? "sidebar.sessions" : "home.title")
 
             const automations = useAutomationSource()
 
@@ -518,7 +519,7 @@ export function Titlebar(props: { verticalTabs?: { mount?: HTMLElement } }) {
             }
 
             const firstSidebarAction = () => (
-              <Show when={projectNavigation() || settings.appearance.navigationPrototype()} fallback={homeButton(true)}>
+              <Show when={OPENCHAT_ENABLED || projectNavigation() || settings.appearance.navigationPrototype()} fallback={homeButton(true)}>
                 {newSessionButton()}
               </Show>
             )
@@ -1059,7 +1060,7 @@ export function Titlebar(props: { verticalTabs?: { mount?: HTMLElement } }) {
                                     <div class="flex w-full shrink-0 flex-col gap-[3px]">
                                       <Show when={!actionInSidebarHeader()}>{firstSidebarAction()}</Show>
                                       <Show
-                                        when={settings.appearance.navigationPrototype()}
+                                        when={OPENCHAT_ENABLED || settings.appearance.navigationPrototype()}
                                         fallback={
                                           <>
                                             {searchButton(true)}
@@ -1071,6 +1072,7 @@ export function Titlebar(props: { verticalTabs?: { mount?: HTMLElement } }) {
                                         }
                                       >
                                         {homeButton(true)}
+                                        <Show when={OPENCHAT_ENABLED}>{searchButton(true)}</Show>
                                         {automationsButton(true)}
                                         {settingsButton()}
                                       </Show>

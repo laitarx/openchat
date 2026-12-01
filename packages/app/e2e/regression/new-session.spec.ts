@@ -1,5 +1,6 @@
+import { readFile } from "node:fs/promises"
 import { expect, test, type Locator, type Page } from "@playwright/test"
-import type { OpenCodeEvent, SessionMessageInfo, WorktreeDirectory } from "@opencode/client/promise"
+import type { ModelListOutput, OpenCodeEvent, SessionMessageInfo, SessionMessagesResponse, WorktreeDirectory } from "@opencode/client/promise"
 import { timelinePresets } from "@opencode/session-ui/timeline/detail"
 import { draftHref, expectPath, holdRoute, NO_PROVIDER, project, provider, seed, sessionHref, T0 } from "../utils/app"
 import { mockOpenCodeServer } from "../utils/mock-server"
@@ -1664,3 +1665,427 @@ async function expectToken(element: Locator, property: string, token: string) {
 
   await expect(element).toHaveCSS(property, color)
 }
+
+test("OpenChat: author a skill with manual invocation and export a real manifest", async ({ page }) => {
+  await openDraft(page, { name: "OpenChatSkillAuthor", seed: { locale: "en" } })
+  await page.getByText("Tools & integrations", { exact: true }).click()
+  const panel = page.locator('[data-slot="openchat-skill-author"]')
+  await panel.getByText("Create an agent skill", { exact: true }).click()
+  const save = panel.getByRole("button", { name: "Save SKILL.md", exact: true })
+  await expect(save).toBeDisabled()
+  await panel.getByRole("textbox", { name: "Skill identifier" }).fill("research-notes")
+  await panel.getByRole("textbox", { name: "When to use it" }).fill("Verify sources")
+  await panel.getByRole("textbox", { name: "Skill instructions" }).fill("Read primary sources and cite the evidence.")
+  await panel.getByText("Manifest preview", { exact: true }).click()
+  await expect(panel.locator("pre")).toContainText("disable-model-invocation: true")
+  await expect(panel.locator("pre")).toContainText("Read primary sources")
+  const download = page.waitForEvent("download")
+  await save.click()
+  expect((await download).suggestedFilename()).toBe("SKILL.md")
+})
+
+test("OpenChat: saved prompt library restores and inserts without sending", async ({ page }) => {
+  const prompts: unknown[] = []
+  const view = await openDraft(page, { name: "OpenChatPromptLibrary", seed: { locale: "en" }, onPrompt: (prompt) => void prompts.push(prompt) })
+  const panel = page.locator('[data-slot="openchat-prompt-library"]')
+  await panel.getByText("Prompt library", { exact: true }).click()
+  await panel.getByRole("textbox", { name: "Prompt name" }).fill("My research")
+  await panel.getByRole("textbox", { name: "Prompt text" }).fill("Check primary sources")
+  await panel.getByRole("button", { name: "Save prompt", exact: true }).click()
+  await expect(panel.getByRole("button", { name: "Insert into draft" })).toBeEnabled()
+  await page.reload()
+  await expect(view.editor).toBeEditable()
+  await panel.getByText("Prompt library", { exact: true }).click()
+  await panel.getByRole("combobox", { name: "Saved prompt" }).selectOption({ label: "My research" })
+  await panel.getByRole("button", { name: "Insert into draft" }).click()
+  await expect(view.editor).toHaveText("Check primary sources")
+  expect(prompts).toHaveLength(0)
+})
+
+test("OpenChat: distinct task model preferences survive reload and apply without sending", async ({ page }) => {
+  const prompts: unknown[] = []
+  const view = await openDraft(page, {
+    name: "OpenChatTaskModels",
+    seed: { locale: "en" },
+    provider: provider({ id: "everyday", name: "Everyday" }, { id: "researcher", name: "Researcher" }),
+    onPrompt: (prompt) => void prompts.push(prompt),
+  })
+  const panel = page.locator('[data-slot="openchat-task-models"]')
+  await panel.getByText("Models by task", { exact: true }).click()
+  const task = panel.getByRole("combobox", { name: "Task", exact: true })
+  const model = panel.getByRole("combobox", { name: "Preferred model", exact: true })
+  const apply = panel.getByRole("button", { name: "Use task model" })
+  await expect(model.getByRole("option", { name: /Researcher/ })).toHaveCount(1)
+  await model.selectOption(JSON.stringify(["opencode", "everyday"]))
+  await expect(apply).toBeEnabled()
+  await task.selectOption("research")
+  await model.selectOption(JSON.stringify(["opencode", "researcher"]))
+  await apply.click()
+  await expect(page.locator('[data-action="composer-model"]')).toContainText("Researcher")
+  await expect(view.editor).toHaveText("")
+  expect(prompts).toHaveLength(0)
+  await page.reload()
+  await expect(view.editor).toBeEditable()
+  await panel.getByText("Models by task", { exact: true }).click()
+  await expect(model).toHaveValue(JSON.stringify(["opencode", "everyday"]))
+  await task.selectOption("research")
+  await expect(model).toHaveValue(JSON.stringify(["opencode", "researcher"]))
+  await task.selectOption("chat")
+  await apply.click()
+  await expect(page.locator('[data-action="composer-model"]')).toContainText("Everyday")
+  expect(prompts).toHaveLength(0)
+  await view.editor.fill("Task model test")
+  await submit(page).click()
+  await expect.poll(() => prompts.length).toBe(1)
+  expect(prompts[0]).toMatchObject({ body: { text: "Task model test", metadata: { model: { providerID: "opencode", modelID: "everyday" } } } })
+})
+
+test("OpenChat: plugin directory searches and reviews disabled registration without automatic connection", async ({ page }) => {
+  let entries: unknown[] = []
+  let adds = 0
+  await openDraft(page, { name: "OpenChatPluginDirectory", seed: { locale: "en" }, mcp: () => entries })
+  await page.route("**/api/experimental/mcp/openchat_github*", async (route) => {
+    adds++
+    expect(route.request().method()).toBe("PUT")
+    expect(route.request().postDataJSON()).toEqual({ config: { type: "remote", url: "https://api.githubcopilot.com/mcp/", disabled: true, protocol: "auto" } })
+    entries = [{ name: "openchat_github", status: { status: "disabled" } }]
+    await route.fulfill({ status: 204, headers: { "access-control-allow-origin": "*" } })
+  })
+  await page.getByText("Tools & integrations", { exact: true }).click()
+  const directory = page.locator('[data-slot="openchat-plugin-directory"]')
+  await directory.getByText("Plugin directory", { exact: true }).click()
+  await directory.getByRole("textbox", { name: "Search integrations" }).fill("GitHub")
+  await expect(directory.getByText("GitHub", { exact: true })).toBeVisible()
+  await expect(directory.getByText("Notion", { exact: true })).toHaveCount(0)
+  await directory.getByRole("button", { name: "Add for this runtime" }).click()
+  expect(adds).toBe(0)
+  await directory.getByRole("button", { name: "Confirm disabled addition" }).click()
+  await expect.poll(() => adds).toBe(1)
+  await expect(directory.getByRole("button", { name: "Confirm disabled addition" })).toHaveCount(0)
+})
+
+test("OpenChat: saved personal memory survives reload and is inserted only by request", async ({ page }) => {
+  const prompts: unknown[] = []
+  const view = await openDraft(page, {
+    name: "OpenChatMemory",
+    seed: { locale: "en" },
+    onPrompt: (prompt) => void prompts.push(prompt),
+  })
+
+  await expect(page.getByRole("heading", { name: "What can I help you with?" })).toBeVisible()
+  const memory = page.getByText("Memory & project instructions", { exact: true })
+  await memory.click()
+  const personal = page.getByRole("group", { name: "Personal memory", exact: true })
+  await personal.getByRole("textbox").fill("Prefer short replies.\n\nPrefer a blue palette.")
+  await personal.getByRole("button", { name: "Save locally", exact: true }).click()
+  await expect(personal.getByText(/Saved note/)).toBeVisible()
+  await personal.getByText("Review individual saved paragraphs", { exact: true }).click()
+  const entry = personal.getByText("Prefer a blue palette.", { exact: true }).locator("..")
+  await entry.getByRole("button", { name: "Remove from draft", exact: true }).click()
+  await expect(personal.getByRole("textbox")).toHaveValue("Prefer short replies.")
+  await expect(personal.getByText(/Unsaved changes/)).toBeVisible()
+  await personal.getByRole("button", { name: "Save locally", exact: true }).click()
+  await expect(view.editor).toHaveText("")
+
+  await page.reload()
+  await expect(view.editor).toBeEditable()
+  await memory.click()
+  await expect(personal.getByRole("textbox")).toHaveValue("Prefer short replies.")
+  await expect(view.editor).toHaveText("")
+  await personal.getByRole("button", { name: "Insert saved note into draft", exact: true }).click()
+  await expect(view.editor).toContainText("Prefer short replies.")
+  expect(prompts).toHaveLength(0)
+  await personal.getByRole("button", { name: "Clear saved note", exact: true }).click()
+  await expect(personal.getByRole("textbox")).toHaveValue("")
+  await expect(personal.getByRole("button", { name: "Insert saved note into draft", exact: true })).toBeDisabled()
+  await expect(view.editor).toContainText("Prefer short replies.")
+  expect(prompts).toHaveLength(0)
+})
+
+test("OpenChat: Arabic suggestions fill a draft without sending it", async ({ page }) => {
+  const prompts: unknown[] = []
+  const view = await openDraft(page, {
+    name: "OpenChatArabic",
+    seed: { locale: "ar" },
+    onPrompt: (prompt) => void prompts.push(prompt),
+  })
+
+  await expect(page.getByRole("heading", { name: "كيف أقدر أساعدك اليوم؟" })).toBeVisible()
+  await page.getByRole("button", { name: "تعلم شيئًا جديدًا", exact: true }).click()
+  await expect(view.editor).toContainText("اشرح لي هذا الموضوع خطوة بخطوة:")
+  expect(prompts).toHaveLength(0)
+})
+
+test("OpenChat: custom assistant instructions are saved and inserted only explicitly", async ({ page }) => {
+  const prompts: unknown[] = []
+  const view = await openDraft(page, { name: "OpenChatProfiles", seed: { locale: "en" }, onPrompt: (prompt) => void prompts.push(prompt) })
+  await page.getByText("Memory & project instructions", { exact: true }).click()
+  await page.getByText("Custom assistants", { exact: true }).click()
+  const group = page.getByRole("group", { name: "Custom assistants", exact: true })
+  await group.getByRole("textbox", { name: "Assistant name" }).fill("Editor")
+  await group.getByRole("textbox", { name: "Assistant instructions" }).fill("Review grammar carefully.")
+  await group.getByRole("button", { name: "Save assistant", exact: true }).click()
+  await expect(group.getByRole("option", { name: "Editor", exact: true })).toHaveCount(1)
+  await expect(view.editor).toHaveText("")
+  await page.reload()
+  await expect(view.editor).toBeEditable()
+  await page.getByText("Memory & project instructions", { exact: true }).click()
+  await page.getByText("Custom assistants", { exact: true }).click()
+  await group.getByRole("combobox", { name: "Choose assistant" }).selectOption({ label: "Editor" })
+  await expect(group.getByRole("textbox", { name: "Assistant instructions" })).toHaveValue("Review grammar carefully.")
+  await group.getByRole("button", { name: "Insert assistant into draft" }).click()
+  await expect(view.editor).toContainText("Review grammar carefully.")
+  expect(prompts).toHaveLength(0)
+  await group.getByRole("button", { name: "Delete assistant" }).click()
+  await expect(group.getByRole("option", { name: "Editor", exact: true })).toHaveCount(0)
+})
+
+test("OpenChat: opt-in memory suggestions insert only the selected relevant paragraph", async ({ page }) => {
+  const prompts: unknown[] = []
+  const view = await openDraft(page, { name: "OpenChatRelevantMemory", seed: { locale: "en" }, onPrompt: (prompt) => void prompts.push(prompt) })
+  await page.getByText("Memory & project instructions", { exact: true }).click()
+  const personal = page.getByRole("group", { name: "Personal memory", exact: true })
+  await personal.getByRole("textbox").fill("Python projects use pytest.\n\nMy palette is purple.")
+  await personal.getByRole("button", { name: "Save locally", exact: true }).click()
+  await view.editor.fill("Help with Python tests")
+  const suggestions = personal.getByRole("region", { name: "Relevant memory (review before inserting)", exact: true })
+  await expect(suggestions).toHaveCount(0)
+  await personal.getByRole("checkbox", { name: "Suggest relevant saved paragraphs locally" }).check()
+  await expect(suggestions).toContainText("Python projects use pytest.")
+  await expect(suggestions).not.toContainText("My palette is purple.")
+  await expect(view.editor).toHaveText("Help with Python tests")
+  await suggestions.getByRole("button", { name: "Insert this excerpt" }).click()
+  await expect(view.editor).toContainText("Python projects use pytest.")
+  await expect(view.editor).not.toContainText("My palette is purple.")
+  expect(prompts).toHaveLength(0)
+})
+
+test("OpenChat: contextual recall requires exact one-shot approval and sends only matching memory", async ({ page }) => {
+  const prompts: string[] = []
+  const view = await openDraft(page, {
+    name: "OpenChatRecall",
+    seed: { locale: "en" },
+    onPrompt: (prompt) => void prompts.push(String(prompt.body.text ?? "")),
+  })
+  await page.getByText("Memory & project instructions", { exact: true }).click()
+  const personal = page.getByRole("group", { name: "Personal memory", exact: true })
+  await personal.getByRole("textbox", { name: "Personal memory", exact: true }).fill("Python projects use pytest.\n\nMy palette is purple.")
+  await personal.getByRole("button", { name: "Save locally", exact: true }).click()
+  await personal.getByRole("checkbox", { name: "Suggest relevant saved paragraphs locally" }).check()
+  await view.editor.fill("Help with Python tests")
+  const recall = page.getByRole("region", { name: "Use these saved memories on the next send", exact: true })
+  const approve = recall.getByRole("checkbox")
+  await expect(recall).toContainText("Python projects use pytest.")
+  await expect(recall).not.toContainText("My palette is purple.")
+  await expect(approve).not.toBeChecked()
+  await approve.check()
+  await view.editor.fill("Explain Python tests")
+  await expect(approve).not.toBeChecked()
+  await approve.check()
+  await expect(view.editor).toHaveText("Explain Python tests")
+  await submit(page).click()
+  await expect.poll(() => prompts.length).toBe(1)
+  expect(prompts[0]).toContain("Explain Python tests")
+  expect(prompts[0]).toContain("Python projects use pytest.")
+  expect(prompts[0]).not.toContain("My palette is purple.")
+  await expect(view.editor).toBeEditable()
+  await view.editor.fill("More Python tests")
+  await expect(approve).not.toBeChecked()
+  await submit(page).click()
+  await expect.poll(() => prompts.length).toBe(2)
+  expect(prompts[1]).toBe("More Python tests")
+})
+
+test("OpenChat: restore a note backup as an unsaved preview, not a model request", async ({ page }) => {
+  const prompts: unknown[] = []
+  const view = await openDraft(page, { name: "OpenChatBackup", seed: { locale: "en" }, onPrompt: (prompt) => void prompts.push(prompt) })
+  await page.getByText("Memory & project instructions", { exact: true }).click()
+  const personal = page.getByRole("group", { name: "Personal memory", exact: true })
+  const note = personal.getByRole("textbox", { name: "Personal memory", exact: true })
+  await note.fill("Old note")
+  await personal.getByRole("button", { name: "Save locally", exact: true }).click()
+  await personal.getByText("Backup & restore note", { exact: true }).click()
+  const backup = personal.getByRole("textbox", { name: "Backup JSON to restore" })
+  const preview = personal.getByRole("button", { name: "Preview restored note" })
+  await backup.fill(JSON.stringify({ format: "openchat-note-v1", kind: "project", text: "Wrong scope" }))
+  await expect(preview).toBeDisabled()
+  await backup.fill(JSON.stringify({ format: "openchat-note-v1", kind: "personal", text: "Restored note" }))
+  await preview.click()
+  await expect(note).toHaveValue("Restored note")
+  await expect(personal.getByText(/Unsaved changes/)).toBeVisible()
+  await expect(view.editor).toHaveText("")
+  await personal.getByRole("button", { name: "Save locally", exact: true }).click()
+  await page.reload()
+  await expect(view.editor).toBeEditable()
+  await page.getByText("Memory & project instructions", { exact: true }).click()
+  await expect(note).toHaveValue("Restored note")
+  expect(prompts).toHaveLength(0)
+})
+
+test("OpenChat: tools dashboard reflects configured workspace MCPs and opens the real manager", async ({ page }) => {
+  await openDraft(page, {
+    name: "OpenChatTools",
+    seed: { locale: "en" },
+    mcp: [{ name: "openchat_documents", status: { status: "connected" } }, { name: "openchat_search", status: { status: "disabled" } }],
+  })
+  await page.getByText("Tools & integrations", { exact: true }).click()
+  const panel = page.getByRole("region", { name: "Tools & integrations" })
+  await expect(panel.getByText("Connected", { exact: true })).toHaveCount(1)
+  await expect(panel.getByText("Disabled", { exact: true })).toHaveCount(1)
+  await expect(panel.getByText("Not configured", { exact: true })).toHaveCount(5)
+  await panel.getByRole("button", { name: "Manage MCP tools" }).click()
+  await expect(page.getByRole("dialog", { name: "MCPs", exact: true })).toBeVisible()
+})
+
+const liveProject = process.env.OPENCHAT_TEST_BROWSER_PROJECT
+const liveAuth = process.env.OPENCHAT_TEST_BROWSER_AUTH
+
+if (liveProject && liveAuth) test.use({ launchOptions: { chromiumSandbox: true } })
+
+test.describe("OpenChat live browser", () => {
+  for (const scenario of [
+    { locale: "ar", dir: "rtl", width: 390, height: 844, theme: "dark", title: "كيف أقدر أساعدك اليوم؟",
+      suggestion: "تعلم شيئًا جديدًا", draft: "اشرح لي هذا الموضوع خطوة بخطوة:" },
+    { locale: "en", dir: "ltr", width: 1440, height: 900, theme: "light", title: "What can I help you with?",
+      suggestion: "Learn something", draft: "Explain this topic step by step:" },
+  ] as const) {
+    test(`OpenChat live browser: ${scenario.locale} ${scenario.theme} at ${scenario.width}px`, async ({ page, request }) => {
+      test.skip(!liveProject || !liveAuth, "requires an authenticated live OpenChat server")
+      if (!liveProject || !liveAuth) return
+      const directory = liveProject
+      const response = await request.get("/api/info", { headers: { Authorization: `Basic ${liveAuth}` } })
+      expect(response.ok()).toBe(true)
+      expect(await response.json()).toHaveProperty("pid")
+      await page.setViewportSize({ width: scenario.width, height: scenario.height })
+      const draftID = `draft_live_${scenario.locale}`
+      await seed(page, {
+        locale: scenario.locale,
+        tabs: [{ draft: draftID, directory }],
+        storage: { "opencode-color-scheme": scenario.theme },
+      })
+      await page.goto(`${draftHref(draftID)}&auth_token=${encodeURIComponent(liveAuth)}`)
+      await expect(page.getByRole("heading", { name: scenario.title, exact: true })).toBeVisible()
+      await expect(page.locator("html")).toHaveAttribute("dir", scenario.dir)
+      await expect(page.locator("html")).toHaveCSS("color-scheme", scenario.theme)
+      const editor = page.locator('[data-component="composer-editor"]')
+      await expect(editor).toBeEditable()
+      const suggestion = page.getByRole("button", { name: scenario.suggestion, exact: true })
+      await suggestion.focus()
+      await expect(suggestion).toBeFocused()
+      await suggestion.press("Enter")
+      await expect(editor).toBeFocused()
+      await expect(editor).toContainText(scenario.draft)
+      await expect(page).toHaveURL(/\/new-session\?draftId=/)
+      expect(await page.locator("html").evaluate((element) => element.scrollWidth)).toBeLessThanOrEqual(scenario.width)
+    })
+  }
+})
+
+test("OpenChat live browser: contextual memory across two views reaches a local model after approval", async ({ page, context, request }) => {
+  const receipts = process.env.OPENCHAT_TEST_MODEL_RECEIPTS
+  test.skip(!liveProject || !liveAuth || !receipts, "requires the real OpenChat server and loopback model")
+  if (!liveProject || !liveAuth || !receipts) return
+
+  const catalogDiagnostics: string[] = []
+  page.on("response", (response) => {
+    const path = new URL(response.url()).pathname
+    if (["/api/info", "/api/agent", "/api/model", "/api/provider"].includes(path))
+      catalogDiagnostics.push(`${path} → ${response.status()}`)
+  })
+  const modelName = "SmolLM2 field fixture"
+  const modelKey = { providerID: "openchat-field", modelID: "smollm2" }
+  const storage = {
+    "opencode.global.dat:model": { user: [{ ...modelKey, visibility: "show" }], recent: [modelKey], variant: {} },
+  }
+  const other = await context.newPage()
+  const drafts = ["draft_memory_primary", "draft_memory_secondary"]
+  for (const [index, view] of [page, other].entries()) {
+    await seed(view, { locale: "en", storage, tabs: drafts.map((draft) => ({ draft, directory: liveProject })) })
+    await view.goto(draftHref(drafts[index]) + "&auth_token=" + encodeURIComponent(liveAuth))
+    await view.getByText("Memory & project instructions", { exact: true }).click()
+  }
+
+  const personal = page.getByRole("group", { name: "Personal memory", exact: true })
+  const remotePersonal = other.getByRole("group", { name: "Personal memory", exact: true })
+  const firstNote = personal.getByRole("textbox", { name: "Personal memory", exact: true })
+  const otherNote = remotePersonal.getByRole("textbox", { name: "Personal memory", exact: true })
+  const save = personal.getByRole("button", { name: "Save locally", exact: true })
+  await firstNote.fill("The favorite color for project Cedar is red.")
+  await save.click()
+  await expect(otherNote).toHaveValue("The favorite color for project Cedar is red.")
+  await firstNote.fill("Unsaved changes in the first view.")
+  const approved = "The favorite color for project Cedar is blue."
+  const unrelated = "The appointment is on Thursday."
+  await otherNote.fill(approved + "\n\n" + unrelated)
+  await remotePersonal.getByRole("button", { name: "Save locally", exact: true }).click()
+  await expect(personal.getByText(/saved note changed in another open view/)).toBeVisible()
+  await expect(save).toBeDisabled()
+  await personal.getByRole("button", { name: "Reload saved note", exact: true }).click()
+  await expect(firstNote).toHaveValue(approved + "\n\n" + unrelated)
+  await personal.getByRole("checkbox", { name: "Suggest relevant saved paragraphs locally" }).check()
+
+  const list = await request.get("/api/model", {
+    headers: { Authorization: "Basic " + liveAuth },
+    params: { "location[directory]": liveProject },
+  })
+  expect(list.ok()).toBe(true)
+  const catalog: ModelListOutput = await list.json()
+  expect(catalog.data).toContainEqual(expect.objectContaining({ providerID: "openchat-field", id: "smollm2" }))
+  const modelControl = page.locator('[data-action="composer-model"]')
+  const allModels = page.getByRole("button", { name: "All available models", exact: true })
+  try {
+    await expect(modelControl.or(allModels).first()).toBeVisible({ timeout: 10_000 })
+    if (!(await modelControl.isVisible()) || !(await modelControl.textContent())?.includes(modelName)) {
+      await (await modelControl.isVisible() ? modelControl : allModels).click()
+      await page.getByPlaceholder("Search models", { exact: true }).fill(modelName)
+      const row = page.locator('[data-slot="search-list-row"][data-option-key="openchat-field:smollm2"]')
+      await expect(row).toBeVisible()
+      await row.click()
+    }
+    await expect(modelControl).toContainText(modelName)
+  } catch (error) {
+    console.error("Browser catalog requests:", catalogDiagnostics.join(", "))
+    console.error((await page.locator("body").ariaSnapshot()).slice(0, 6000))
+    throw error
+  }
+  const editor = page.locator('[data-component="composer-editor"]')
+  const question = "What is the favorite color for project Cedar? Answer in one word."
+  await editor.fill(question)
+  const recall = page.getByRole("region", { name: "Use these saved memories on the next send", exact: true })
+  const include = recall.getByRole("checkbox")
+  await expect(recall).toContainText(approved)
+  await expect(recall).not.toContainText(unrelated)
+  await expect(include).not.toBeChecked()
+  await include.check()
+  const sent = page.waitForRequest(req => req.method() === "POST" && /\/api\/session\/[^/]+\/prompt$/.test(new URL(req.url()).pathname))
+  await submit(page).click()
+  const outgoing = await sent
+  expect(outgoing.postDataJSON().text).toContain(approved)
+  expect(outgoing.postDataJSON().text).not.toContain(unrelated)
+  await expect.poll(async () => {
+    const calls = (await readFile(receipts, "utf8")).trim().split("\n").filter(Boolean).map(line => JSON.parse(line))
+    const body = calls.filter(call => call.model === "smollm2").map(call => JSON.stringify(call.messages))
+      .find(messages => messages.includes("Answer the prompt using the supplied memory.") && messages.includes(question)) ?? ""
+    return { approved: body.includes(approved), unrelated: body.includes(unrelated) }
+  }).toEqual({ approved: true, unrelated: false })
+  const messages = new URL(outgoing.url())
+  messages.pathname = messages.pathname.replace(/\/prompt$/, "/message")
+  messages.searchParams.set("limit", "20")
+  await expect.poll(async () => {
+    const response = await request.get(messages.href, { headers: { Authorization: "Basic " + liveAuth } })
+    expect(response.ok()).toBe(true)
+    const history: SessionMessagesResponse = await response.json()
+    return history.data.some(item => item.type === "assistant" && item.time.completed && !item.error &&
+      item.model.providerID === "openchat-field" && item.model.id === "smollm2")
+  }, { timeout: 20_000 }).toBe(true)
+
+  await remotePersonal.getByRole("button", { name: "Clear saved note", exact: true }).click()
+  await expect(otherNote).toHaveValue("")
+  const third = await context.newPage()
+  await seed(third, { locale: "en", tabs: [{ draft: "draft_memory_after_delete", directory: liveProject }] })
+  await third.goto(draftHref("draft_memory_after_delete") + "&auth_token=" + encodeURIComponent(liveAuth))
+  await third.getByText("Memory & project instructions", { exact: true }).click()
+  await expect(third.getByRole("textbox", { name: "Personal memory", exact: true })).toHaveValue("")
+  await third.locator('[data-component="composer-editor"]').fill(question)
+  await expect(third.getByRole("region", { name: "Use these saved memories on the next send", exact: true })).toHaveCount(0)
+})

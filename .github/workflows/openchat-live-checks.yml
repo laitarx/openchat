@@ -1,0 +1,156 @@
+name: OpenChat live integration checks
+
+on:
+  pull_request:
+    branches: [openchat-foundation]
+    paths:
+      - ".github/workflows/openchat-live-checks.yml"
+      - "integrations/search/**"
+      - "integrations/speech/**"
+      - "script/verify-openchat-browser.py"
+      - "packages/app/e2e/regression/new-session.spec.ts"
+      - "packages/app/src/openchat/**"
+      - "packages/cli/src/app-assets.ts"
+  push:
+    branches: [openchat-foundation]
+    paths:
+      - ".github/workflows/openchat-live-checks.yml"
+      - "integrations/search/**"
+      - "integrations/speech/**"
+      - "script/verify-openchat-browser.py"
+      - "packages/app/e2e/regression/new-session.spec.ts"
+      - "packages/app/src/openchat/**"
+      - "packages/cli/src/app-assets.ts"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: openchat-live-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  live-browser:
+    if: github.repository == 'laitarx/openchat'
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version-file: package.json
+      - run: bun install --frozen-lockfile
+      - name: Build the actual frontend and install Chromium
+        working-directory: packages/app
+        run: |
+          bun run build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          bun x playwright install chromium
+      - name: Start pinned local CPU model for contextual memory
+        shell: pwsh
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP "openchat-local-model"
+          New-Item -ItemType Directory -Path $root | Out-Null
+          $archive = Join-Path $root "llama.zip"
+          $model = Join-Path $root "smollm2.gguf"
+          Invoke-WebRequest -Uri 'https://github.com/ggml-org/llama.cpp/releases/download/b12858/llama-b12858-bin-win-cpu-x64.zip' -OutFile $archive
+          if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne '6be1a0b1e55219299935126468fe50f5b9b74656bbb940492627574dc1c77f31') { throw 'llama.cpp archive hash mismatch' }
+          Invoke-WebRequest -Uri 'https://huggingface.co/lmstudio-community/SmolLM2-135M-Instruct-GGUF/resolve/main/SmolLM2-135M-Instruct-Q4_K_M.gguf' -OutFile $model
+          if ((Get-FileHash $model -Algorithm SHA256).Hash -ne 'bda484992f9655d22504b14e57985257fa6a86937c61f957cf99c10a3bcae169') { throw 'GGUF hash mismatch' }
+          Expand-Archive -LiteralPath $archive -DestinationPath $root
+          $exe = @(Get-ChildItem -LiteralPath $root -Recurse -File -Filter 'llama-server.exe')
+          if ($exe.Count -ne 1) { throw 'llama-server executable missing from the verified CPU archive' }
+          $port = 44187
+          $process = Start-Process -FilePath $exe[0].FullName -ArgumentList "-m `"$model`" --alias smollm2 --host 127.0.0.1 --port $port --n-gpu-layers 0 --ctx-size 8192 --threads 2 --parallel 1 --temp 0" -PassThru -WindowStyle Hidden -RedirectStandardError "$root/llama.log"
+          "OPENCHAT_TEST_MODEL_PID=$($process.Id)" >> $env:GITHUB_ENV
+          $origin = "http://127.0.0.1:$port"
+          curl.exe --fail --silent --show-error --retry 15 --retry-all-errors --retry-delay 2 --max-time 4 "$origin/health" -o NUL
+          if ($LASTEXITCODE -ne 0) { Get-Content "$root/llama.log" -Tail 25; exit $LASTEXITCODE }
+          "OPENCHAT_TEST_MODEL_ORIGIN=$origin" >> $env:GITHUB_ENV
+      - name: Exercise the real authenticated OpenChat server in Chromium
+        run: python script/verify-openchat-browser.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: failure()
+        with:
+          name: openchat-live-browser-failure
+          path: packages/app/e2e/test-results/
+          retention-days: 7
+      - name: Stop the local CPU model
+        if: always() && env.OPENCHAT_TEST_MODEL_PID
+        shell: pwsh
+        run: Stop-Process -Id ([int]$env:OPENCHAT_TEST_MODEL_PID) -ErrorAction SilentlyContinue
+
+  live-speech:
+    if: github.repository == 'laitarx/openchat'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: integrations/speech
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - name: Install speech tooling and fetch pinned multilingual model
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y espeak-ng
+          python3 -m venv "$RUNNER_TEMP/openchat-speech-venv"
+          "$RUNNER_TEMP/openchat-speech-venv/bin/python" -m pip install -r requirements.txt
+          "$RUNNER_TEMP/openchat-speech-venv/bin/python" -c 'from huggingface_hub import snapshot_download; import sys; snapshot_download("Systran/faster-whisper-small", revision="536b0662742c02347bc0e980a01041f333bce120", local_dir=sys.argv[1], allow_patterns=["model.bin", "config.json", "tokenizer.json", "vocabulary.txt"])' "$RUNNER_TEMP/openchat-whisper"
+      - name: Run actual offline inference through the speech MCP subprocess
+        env:
+          HF_HUB_OFFLINE: "1"
+        run: |
+          export OPENCHAT_TEST_WHISPER_MODEL="$RUNNER_TEMP/openchat-whisper"
+          "$RUNNER_TEMP/openchat-speech-venv/bin/python" -m unittest -v test_live_speech
+
+  live-search:
+    if: github.repository == 'laitarx/openchat'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: integrations/search
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - name: Start SearXNG on loopback with the JSON endpoint enabled
+        run: |
+          config="$RUNNER_TEMP/searxng"
+          mkdir -p "$config"
+          cat > "$config/settings.yml" <<'YAML'
+          use_default_settings:
+            engines:
+              keep_only: [wikipedia, arxiv]
+          general:
+            contact_url: https://github.com/laitarx/openchat/issues
+          search:
+            formats: [html, json]
+          engines:
+            - name: arxiv
+              categories: [science, general]
+          YAML
+          printf 'server:\n  secret_key: "%s"\n' "$(openssl rand -hex 32)" >> "$config/settings.yml"
+          docker run -d --name openchat-live-search -p 127.0.0.1:18080:8080 \
+            -v "$config:/etc/searxng" \
+            ghcr.io/searxng/searxng:2026.11.23-a7163d091@sha256:c9ea2372a7f1fb3fc01fda5bacfde4adc871621ad96d9cdec903b4cbe542fcf8
+          curl --fail --silent --show-error --retry 12 --retry-all-errors --retry-delay 2 \
+            --max-time 5 http://127.0.0.1:18080/healthz -o /dev/null
+      - name: Collect two readable live sources through MCP stdio
+        env:
+          OPENCHAT_TEST_SEARXNG_PORT: "18080"
+        run: |
+          python3 -m venv "$RUNNER_TEMP/openchat-search-venv"
+          "$RUNNER_TEMP/openchat-search-venv/bin/python" -m pip install -r requirements.txt
+          "$RUNNER_TEMP/openchat-search-venv/bin/python" -m unittest -v test_live_search
+      - name: Read SearXNG service errors
+        if: failure()
+        run: docker logs --tail 60 openchat-live-search
+      - name: Stop SearXNG
+        if: always()
+        run: docker rm -f openchat-live-search
