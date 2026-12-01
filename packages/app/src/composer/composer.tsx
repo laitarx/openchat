@@ -13,6 +13,8 @@ import { DialogSelectModelUnpaid } from "@/providers/models/unpaid"
 import { formatKeybind, useCommand } from "@/shell/commands/command"
 import { useLanguage } from "@/runtime/i18n/language"
 import type { ComposerModel } from "./model"
+import { OPENCHAT_ENABLED } from "@/openchat/config"
+import { OpenChatTaskModels } from "@/openchat/task-model-panel"
 import type { ComposerModelLabel } from "./model-label"
 import {
   createModelChipState,
@@ -86,6 +88,9 @@ export function Composer(props: {
           />
         }
       />
+      <Show when={OPENCHAT_ENABLED && !props.readOnly && props.model.mode() === "normal"}>
+        <OpenChatTaskModels composer={props.model} />
+      </Show>
       <Show when={!props.readOnly && props.model.openchatRecall} keyed>
         {(recall) => (
           <Show when={recall.entries().length > 0}>

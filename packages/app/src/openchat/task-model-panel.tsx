@@ -1,0 +1,81 @@
+import { createMemo, createSignal, For, Show } from "solid-js"
+import { Schema } from "effect"
+import { Persistence } from "@/runtime/persistence/schema"
+import { Persist, persisted } from "@/runtime/persistence/storage"
+import { useServerSDK } from "@/runtime/server/client"
+import { useLanguage } from "@/runtime/i18n/language"
+import type { ComposerModel } from "@/composer/model"
+import { taskIDs, taskModelAvailable, taskModelChoice, taskModelKey, type TaskID, type TaskModel } from "./task-models"
+
+const Entry = Persistence.struct({ task: Schema.Literals(taskIDs), providerID: Schema.String, modelID: Schema.String })
+const Presets = Persistence.struct({ items: Persistence.array(Entry) })
+const labels = {
+  en: { title: "Models by task", task: "Task", model: "Preferred model", none: "No preset", use: "Use task model", save: "Save preference", unavailable: "Saved model is unavailable. Connect its provider or choose another model.", help: "Choose a connected model for each task. Use task model changes the visible composer model; it does not send a message or grant tools. Image, video and speech engines are configured separately. No automatic paid-model fallback.", applied: "Model selection requested; check the composer model.", names: { chat: "Chat", research: "Research", code: "Coding", files: "Files & documents", data: "Data analysis", browser: "Browser", device: "Device tasks", images: "Image requests", video: "Video requests", voice: "Voice requests" } },
+  ar: { title: "النماذج حسب المهمة", task: "المهمة", model: "النموذج المفضل", none: "دون تخصيص", use: "استخدام نموذج المهمة", save: "حفظ التفضيل", unavailable: "النموذج المحفوظ غير متاح. اربط مزوده أو اختر نموذجًا آخر.", help: "حدد نموذجًا متصلًا لكل مهمة. زر الاستخدام يغيّر النموذج الظاهر دون إرسال رسالة أو منح صلاحيات. تُضبط محركات الصور والفيديو والصوت بشكل مستقل. لا استبدال تلقائي بنموذج مدفوع.", applied: "تم طلب تغيير النموذج؛ تحقق من محدد النموذج.", names: { chat: "المحادثة", research: "البحث", code: "البرمجة", files: "الملفات والمستندات", data: "تحليل البيانات", browser: "المتصفح", device: "مهام الجهاز", images: "طلبات الصور", video: "طلبات الفيديو", voice: "طلبات الصوت" } },
+}
+const button = "rounded-lg border border-v2-border-border-muted px-3 py-2 text-xs disabled:opacity-50"
+const field = "w-full rounded-lg border border-v2-border-border-muted bg-v2-background-bg-base p-2 text-sm"
+
+export function OpenChatTaskModels(props: { composer: ComposerModel }) {
+  const sdk = useServerSDK()
+  const language = useLanguage()
+  const copy = () => labels[language.locale() === "ar" ? "ar" : "en"]
+  const [presets, setPresets, , ready] = persisted(Persist.serverGlobal(sdk.scope, "openchat.task-models.v1"), Presets, { items: [] })
+  const [task, setTask] = createSignal<TaskID>("chat")
+  const [applied, setApplied] = createSignal(false)
+  const selection = () => props.composer.model.selection
+  const models = createMemo(() => selection().list())
+  const saved = () => presets.items.find((item) => item.task === task())
+  const available = () => {
+    const item = saved()
+    return !!item && taskModelAvailable(item, models())
+  }
+  const selected = () => {
+    const item = saved()
+    return item ? taskModelKey(item) : ""
+  }
+  function save(value: string) {
+    if (!ready() || props.composer.model.loading) return
+    const model = value ? taskModelChoice(value, models()) : undefined
+    if (value && !model) return
+    const rest = presets.items.filter((item) => item.task !== task()).map((item) => ({ ...item }))
+    setPresets("items", model ? [...rest, { task: task(), ...model }] : rest)
+    setApplied(false)
+  }
+  function apply() {
+    const item: TaskModel | undefined = saved()
+    if (!ready() || !available() || !item || props.composer.model.loading || props.composer.mode() !== "normal") return
+    selection().set({ providerID: item.providerID, modelID: item.modelID }, { recent: true })
+    setApplied(true)
+  }
+  return (
+    <details data-slot="openchat-task-models" class="rounded-lg border border-v2-border-border-muted p-2 text-sm">
+      <summary class="cursor-pointer text-xs font-medium">{copy().title}</summary>
+      <section aria-label={copy().title} class="mt-2 flex flex-col gap-2">
+        <p class="text-xs leading-5 text-v2-text-text-muted">{copy().help}</p>
+        <label class="flex flex-col gap-1 text-xs">
+          {copy().task}
+          <select class={field} value={task()} onChange={(event) => {
+            const next = taskIDs.find((id) => id === event.currentTarget.value)
+            if (next) { setTask(next); setApplied(false) }
+          }}>
+            <For each={taskIDs}>{(id) => <option value={id}>{copy().names[id]}</option>}</For>
+          </select>
+        </label>
+        <label class="flex flex-col gap-1 text-xs">
+          {copy().model}
+          <select class={field} dir="auto" value={selected()} disabled={!ready() || props.composer.model.loading} onChange={(event) => save(event.currentTarget.value)}>
+            <option value="">{copy().none}</option>
+            <Show when={saved() && !available()}>
+              <option value={selected()} disabled>{saved()?.providerID} / {saved()?.modelID}</option>
+            </Show>
+            <For each={models()}>{(model) => <option value={taskModelKey({ providerID: model.provider.id, modelID: model.id })}>{model.provider.name} / {model.name}</option>}</For>
+          </select>
+        </label>
+        <Show when={saved() && !available()}><p role="status" class="text-xs">{copy().unavailable}</p></Show>
+        <button type="button" class={button} disabled={!ready() || !available() || props.composer.model.loading || props.composer.mode() !== "normal"} onClick={apply}>{copy().use}</button>
+        <Show when={applied()}><p role="status" class="text-xs">{copy().applied}</p></Show>
+      </section>
+    </details>
+  )
+}
