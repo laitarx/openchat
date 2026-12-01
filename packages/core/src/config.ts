@@ -5,6 +5,7 @@ import path from "path"
 import { isDeepStrictEqual } from "node:util"
 import { isRecord } from "@opencode/util/record"
 import { applyEdits, modify, type ParseError, parse } from "jsonc-parser"
+import * as nodeFS from "node:fs/promises"
 import { Context, Effect, FiberHandle, FiberMap, Layer, Option, PubSub, Ref, Schema, Semaphore, Stream } from "effect"
 import { Directory, Document, Info, type Patch, type Entry, Event } from "@opencode/schema/config"
 import { App } from "./app.js"
@@ -524,6 +525,36 @@ export const layer = (options?: Options) =>
       const update = Effect.fn("Config.update")(
         function* (patch: Patch) {
           const directory = initial.global ?? AbsolutePath.make(globalService.config)
+          if (patch.openchat_skill_install) {
+            if (patch.shell !== undefined || patch.openchat_mcp_add || patch.openchat_mcp_manage)
+              return yield* Effect.die(new Error("Install skill separately"))
+            const draft = patch.openchat_skill_install
+            yield* Effect.tryPromise({
+              try: async () => {
+                const name = draft.name.trim(), description = draft.description.trim(), instructions = draft.instructions.trim()
+                if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name) || name.length > 64 ||
+                    /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(name) ||
+                    !description || description.length > 500 || /[\r\n\u0000-\u001f]/u.test(description) ||
+                    !instructions || instructions.length > 16000 || /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/u.test(instructions))
+                  throw new Error("Invalid skill draft")
+                await nodeFS.mkdir(directory, { recursive: true })
+                const base = await nodeFS.realpath(directory)
+                const skills = path.join(base, "skills")
+                await nodeFS.mkdir(skills, { recursive: true })
+                if ((await nodeFS.lstat(skills)).isSymbolicLink() || await nodeFS.realpath(skills) !== skills)
+                  throw new Error("Refusing linked skills directory")
+                const target = path.join(skills, name)
+                // Exclusive directory creation protects existing skills, including links.
+                await nodeFS.mkdir(target)
+                const manifest = ["---", "name: " + JSON.stringify(name), "description: " + JSON.stringify(description),
+                  "disable-model-invocation: true", "---", "", instructions.replace(/\r\n?/g, "\n"), ""].join("\n")
+                await nodeFS.writeFile(path.join(target, "SKILL.md"), manifest, { flag: "wx", mode: 0o600 })
+              },
+              catch: (cause) => new FSUtil.FileSystemError({ method: "config.update", cause }),
+            })
+            yield* requestReload
+            return
+          }
           const candidates = ConfigDiscovery.names.map((name) => path.join(directory, name))
           const filepath =
             (yield* Effect.filter(candidates, fs.isFile)).at(-1) ?? path.join(directory, "opencode.jsonc")
