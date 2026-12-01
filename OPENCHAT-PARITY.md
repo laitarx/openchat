@@ -102,4 +102,20 @@ An isolated OpenChat build at `0426d84` submitted three approved workflows to Co
 | Load and invert that image | PNG, 384 × 256 | 0.023 s |
 | Composite and encode a 12-frame animation | H.264 MP4, 320 × 240 | 0.071 s |
 
-These workflows used built-in image and video nodes. Model-based generation and editing, AnimateDiff inference and peak VRAM on the RTX 3060 Ti remain open. The verified floor remains **24/100**.
+These workflows used built-in image and video nodes. They verified the live transport and media handling before running the model workflows.
+
+### CUDA image, image editing and video on Windows
+
+OpenChat at `0426d84` used the consent-gated ComfyUI MCP bridge with local ComfyUI 0.46.0, PyTorch 2.14.1+cu130 and a GeForce RTX 3060 Ti with 8 GiB. The workflows used Stable Diffusion 1.5 FP16 and four-step AnimateDiff-Lightning with AnimateDiff-Evolved. [Stable Diffusion weights](https://huggingface.co/Comfy-Org/stable-diffusion-1.5/blob/ce8e3e3657a9b767b33fc0171ff91fb04aed1b2f/v1-5-pruned-emaonly-fp16.safetensors), [AnimateDiff weights](https://huggingface.co/ByteDance/AnimateDiff-Lightning/blob/34cddc168c90f122adaffa7f6f7172848bbcabb9/animatediff_lightning_4step_comfyui.safetensors), [AnimateDiff-Evolved source](https://github.com/Kosinkadink/ComfyUI-AnimateDiff-Evolved/tree/9257651221002dcba0a12f9cff37e1944e58fb60).
+
+| Approved workflow | ComfyUI execution | Total GPU memory before → observed peak |
+| --- | ---: | ---: |
+| Text-to-image, 384 × 384, 18 Euler steps | 4.58 s | 1,216 → 3,404 MiB |
+| Image-to-image on the generated PNG, 20 steps and 0.90 denoise | 2.50 s | 3,379 → 3,569 MiB |
+| AnimateDiff from the generated PNG, 12 frames at 6 fps, four Euler steps and 0.50 denoise | 4.59 s | 3,425 → 6,634 MiB |
+
+ComfyUI reported execution time. `nvidia-smi` sampled total device memory at 250 ms intervals, including memory already in use. The image ran first and later jobs reused loaded weights. OpenChat displayed the PNGs and played the two-second H.264 MP4. Each downloaded file matched the SHA-256 hash of its engine output. Independent decoding found 12 distinct video frames. The style and geometry shifted during the color edit, and the video had visible background artifacts. The same model workflows also ran on the CPU in 72.63 s, 82.43 s and 157.26 s, respectively.
+
+To reproduce the round trip, run ComfyUI on loopback in low VRAM mode and register the reviewed API workflows in the OpenChat bridge. Use seed `9438347` with Euler for all three workflows. The first workflow uses an empty latent, the normal scheduler and CFG 7. The edit and video load the first PNG and encode it with the checkpoint VAE. The edit uses the normal scheduler and CFG 8.5. The video repeats the latent 12 times, uses the AnimateDiff Loader with the AnimateDiff square-root-linear beta schedule, and samples with `sgm_uniform` and CFG 1. Decode and save the PNGs or encode the video with Create Video and Save Video. Approve `comfy_submit` and `comfy_download` for each result, then open Conversation files and compare the downloads with the ComfyUI output directory.
+
+Award 4 points for live image generation and preview/download, 3 for live editing and video, and 2 for the independently verified local voice playback/stop above. The verified floor is **33/100**. The separate two-way live voice scenario remains open.
