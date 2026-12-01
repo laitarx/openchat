@@ -1,0 +1,35 @@
+export type Integration = {
+  id: string
+  name: string
+  category: "work" | "developer" | "creative" | "local"
+  docs: string
+  url?: string
+  note: { en: string; ar: string }
+}
+
+export const integrations: readonly Integration[] = [
+  { id: "github", name: "GitHub", category: "developer", docs: "https://github.com/github/github-mcp-server", url: "https://api.githubcopilot.com/mcp/", note: { en: "Repositories, issues and pull requests", ar: "المستودعات والمشكلات وطلبات الدمج" } },
+  { id: "notion", name: "Notion", category: "work", docs: "https://developers.notion.com/docs/mcp", url: "https://mcp.notion.com/mcp", note: { en: "Workspace pages and notes", ar: "صفحات العمل والملاحظات" } },
+  { id: "linear", name: "Linear", category: "work", docs: "https://linear.app/docs/mcp", url: "https://mcp.linear.app/mcp", note: { en: "Project issues and planning", ar: "مهام المشاريع والتخطيط" } },
+  { id: "atlassian", name: "Jira & Confluence", category: "work", docs: "https://github.com/atlassian/atlassian-mcp-server", note: { en: "Project and knowledge management; follow current provider setup", ar: "إدارة المشاريع والمعرفة؛ اتبع إعدادات المزود الحالية" } },
+  { id: "slack", name: "Slack", category: "work", docs: "https://docs.slack.dev/ai/slack-mcp-server/", note: { en: "Workspace communication; app approval may be required", ar: "تواصل الفريق؛ قد يلزم اعتماد التطبيق" } },
+  { id: "google_workspace", name: "Google Workspace", category: "work", docs: "https://developers.google.com/workspace", note: { en: "Drive, Gmail, Docs, Sheets, Calendar; configure authorized connector", ar: "Drive وGmail والمستندات والجداول والتقويم؛ يتطلب موصلًا مصرحًا" } },
+  { id: "microsoft365", name: "Microsoft 365", category: "work", docs: "https://learn.microsoft.com/en-us/microsoft-365/", note: { en: "Outlook, OneDrive, Teams and Office; configure authorized connector", ar: "Outlook وOneDrive وTeams وOffice؛ يتطلب موصلًا مصرحًا" } },
+  { id: "supabase", name: "Supabase", category: "developer", docs: "https://supabase.com/docs/guides/ai-tools/mcp", url: "https://mcp.supabase.com/mcp?read_only=true", note: { en: "Database tools; start read-only, scope to a project", ar: "أدوات قواعد البيانات؛ ابدأ بالقراءة فقط وحدد المشروع" } },
+  { id: "vercel", name: "Vercel", category: "developer", docs: "https://vercel.com/docs/agent-resources/vercel-mcp", url: "https://mcp.vercel.com", note: { en: "Deployments and projects", ar: "المشاريع وعمليات النشر" } },
+  { id: "cloudflare", name: "Cloudflare", category: "developer", docs: "https://developers.cloudflare.com/agents/", note: { en: "Cloud, DNS and developer tools; choose a scoped server", ar: "السحابة وDNS وأدوات التطوير؛ اختر خادمًا محدد الصلاحيات" } },
+  { id: "stripe", name: "Stripe", category: "work", docs: "https://docs.stripe.com/", note: { en: "Payments; use test mode and review financial permissions", ar: "المدفوعات؛ استخدم الوضع التجريبي وراجع الصلاحيات المالية" } },
+  { id: "figma", name: "Figma", category: "creative", docs: "https://developers.figma.com/docs/figma-mcp-server/", url: "https://mcp.figma.com/mcp", note: { en: "Designs and design-to-code", ar: "التصاميم وتحويلها إلى كود" } },
+  { id: "canva", name: "Canva", category: "creative", docs: "https://www.canva.dev/docs/apps/mcp/access/", note: { en: "Designs; provider app registration may be required", ar: "التصاميم؛ قد يلزم تسجيل تطبيق لدى المزود" } },
+  { id: "playwright", name: "Playwright", category: "local", docs: "https://playwright.dev/mcp/installation", note: { en: "Browser automation; use the reviewed local browser setup", ar: "التحكم بالمتصفح؛ استخدم إعداد المتصفح المحلي المراجع" } },
+  { id: "filesystem", name: "Filesystem MCP", category: "local", docs: "https://github.com/modelcontextprotocol/servers/tree/main/src/filesystem", note: { en: "Restricted file roots; native workspace tools also available", ar: "مسارات ملفات محددة؛ تتوفر أيضًا أدوات مساحة العمل الأصلية" } },
+  { id: "mcp_registry", name: "MCP Registry", category: "local", docs: "https://registry.modelcontextprotocol.io/", note: { en: "Discover additional servers; review source, permissions and publisher before installing", ar: "اكتشف إضافات أخرى؛ راجع المصدر والناشر والصلاحيات قبل التثبيت" } },
+]
+
+/** A disabled native config fragment, not an installation, authentication or permission grant. */
+export function integrationConfig(item: Integration) {
+  if (!item.url || !/^[a-z][a-z0-9_]*$/.test(item.id)) return
+  const url = new URL(item.url)
+  if (url.protocol !== "https:" || url.username || url.password) return
+  return { mcp: { servers: { ["openchat_" + item.id]: { type: "remote", url: item.url, disabled: true, protocol: "auto" } } } }
+}
