@@ -1,5 +1,7 @@
 # OpenChat — development roadmap
 
+**Current product definition:** [Application scope and acceptance rubric](OPENCHAT-APP-SCOPE.md). The goal is a comfortable application and tool integrations, not development or benchmarking of AI models. The historical roadmap below is retained for evidence.
+
 OpenChat is an independent, conversation-first fork of OpenCode, not an OpenAI product.
 Keep the upstream MIT license, attribution and provider authentication intact.
 

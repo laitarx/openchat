@@ -1,5 +1,7 @@
 # Functional parity acceptance rubric (100 points)
 
+Historical rubric. See [application-first acceptance](OPENCHAT-APP-SCOPE.md) for the current completion target. Do not present the historical 33/100 as the new application completion percentage.
+
 Target: ChatGPT application capabilities, not model intelligence or name/brand parity. Do not count a feature merely because OpenCode contains its source, a button is rendered, a unit test passes for one helper, or a mock confirms a request. Each scenario below is binary, weighted by the importance of the workflow. Award only if the described behavior is tested on the OpenChat fork with recorded evidence. Partial implementation stays unscored for that scenario; report implementation coverage separately from verified score. An external service may be installed and optional, but a real integration test is required for the corresponding live workflow. This is a project-specific engineering rubric, not an official ChatGPT feature list. The first target is 70 verified points, not feature count.
 
 | Area | Points | Acceptance scenario |
