@@ -8,6 +8,7 @@ import { OpenChatPluginDirectory } from "./plugin-directory"
 import { OpenChatSkillAuthor } from "./skill-author"
 import { OpenChatWorkHub } from "./work-hub"
 import { OpenChatArtifactStudio } from "./artifact-studio"
+import { OpenChatMediaModels } from "./media-models"
 
 const catalog = [
   { name: "openchat_documents", aliases: ["documents"], en: "Documents & data", ar: "المستندات والبيانات" },
@@ -73,6 +74,7 @@ export function OpenChatTools(props: { directory: () => string | undefined }) {
         <OpenChatSkillAuthor directory={props.directory} />
         <OpenChatWorkHub directory={props.directory} />
         <OpenChatArtifactStudio directory={props.directory} />
+        <OpenChatMediaModels directory={props.directory} />
         <OpenChatPluginDirectory directory={props.directory} onAdded={() => { const directory = props.directory(); if (directory) refresh(directory) }} />
         <Show when={props.directory()} fallback={<p class="text-xs">{labels().noWorkspace}</p>}>
           <div class="flex flex-wrap gap-2">
