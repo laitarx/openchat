@@ -1,6 +1,7 @@
 import { createEffect, createSignal, For, Show } from "solid-js"
 import { useServerSDK } from "@/runtime/server/client"
 import { useLanguage } from "@/runtime/i18n/language"
+import { OpenChatOfficeGrid } from "./office-grid"
 
 const button = "rounded-lg border border-v2-border-border-muted px-3 py-2 text-xs disabled:opacity-50"
 const field = "w-full rounded-lg border border-v2-border-border-muted bg-v2-background-bg-base p-2 text-sm"
@@ -24,19 +25,25 @@ export function OpenChatArtifactStudio(props: { directory: () => string | undefi
   const [newFile, setNewFile] = createSignal("")
   const [busy, setBusy] = createSignal(false)
   const [status, setStatus] = createSignal("")
-  const [confirm, setConfirm] = createSignal<"save" | "delete" | "reset">()
+  const [confirm, setConfirm] = createSignal<"save" | "delete" | "reset" | "revision" | "copy">()
+  const [search, setSearch] = createSignal("")
+  const [showRevisions, setShowRevisions] = createSignal(false)
+  const [removeFile, setRemoveFile] = createSignal<string>()
   const [dirty, setDirty] = createSignal(false)
   const [designTitle, setDesignTitle] = createSignal("Design")
   const [designBG, setDesignBG] = createSignal("#EDE6FF")
   const [designFG, setDesignFG] = createSignal("#4B1D99")
+  const [designX, setDesignX] = createSignal(400)
+  const [designY, setDesignY] = createSignal(225)
+  const [designSize, setDesignSize] = createSignal(48)
   const xml = (s: string) => s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;")
   function applyDesign() {
     if (busy() || file() !== "design.svg") return
-    const text = '<svg xmlns="http://www.w3.org/2000/svg" width="800" height="450" viewBox="0 0 800 450"><rect width="800" height="450" fill="' + designBG() + '"/><text x="400" y="225" text-anchor="middle" font-size="48" fill="' + designFG() + '">' + xml(designTitle()) + '</text></svg>'
+    const text = '<svg xmlns="http://www.w3.org/2000/svg" width="800" height="450" viewBox="0 0 800 450"><rect width="800" height="450" fill="' + designBG() + '"/><text x="' + designX() + '" y="' + designY() + '" text-anchor="middle" font-size="' + designSize() + '" fill="' + designFG() + '">' + xml(designTitle()) + '</text></svg>'
     setDraft(v => ({ ...v, files: { ...v.files, "design.svg": text } }))
     setDirty(true)
   }
-  createEffect(() => { props.directory(); setItems([]); setDraft(initial()); setFile("README.md"); setDirty(false); setConfirm(undefined) })
+  createEffect(() => { props.directory(); setItems([]); setDraft(initial()); setFile("README.md"); setDirty(false); setConfirm(undefined); setRemoveFile(undefined) })
   async function refresh() {
     const directory = props.directory()
     if (!directory || busy()) return
@@ -68,14 +75,21 @@ export function OpenChatArtifactStudio(props: { directory: () => string | undefi
     if (action === "reset") { setDraft(initial()); setFile("README.md"); setDirty(false); return }
     setBusy(true)
     try {
-      if (value.id) {
+      if (value.id && action !== "copy" && action !== "revision") {
         const latest = await sdk.api.experimental.artifacts.get({ artifactID: value.id, location: { directory } })
         if (latest.data.info.provider !== "local" || latest.data.info.time.updated !== value.updated || directory !== props.directory()) throw Error("Changed")
       }
-      if (action === "delete" && value.id) {
+      if (action === "revision" || action === "copy") {
+        if (!value.title.trim() || !Object.hasOwn(value.files, value.entry) || directory !== props.directory()) throw Error("Invalid draft")
+        const title = action === "revision" ? "Revision · " + (value.id ?? "draft") + " · " + new Date().toISOString() + " · " + value.title : "Copy · " + value.title
+        const result = await sdk.api.experimental.artifacts.create({ location: { directory }, provider: "local", title: title.slice(0, 240), entry: value.entry, files: value.files })
+        if (directory === props.directory() && action === "copy") { setDraft({ ...value, title: result.data.title, id: result.data.id, updated: result.data.time.updated }); setDirty(false) }
+      } else if (action === "delete" && value.id) {
+        if (directory !== props.directory()) throw Error("Workspace changed")
         await sdk.api.experimental.artifacts.delete({ artifactID: value.id, location: { directory } })
         if (directory === props.directory()) { setDraft(initial()); setFile("README.md"); setDirty(false) }
       } else if (action === "save" && value.title.trim() && Object.hasOwn(value.files, value.entry)) {
+        if (directory !== props.directory()) throw Error("Workspace changed")
         const input = { location: { directory }, title: value.title.trim(), entry: value.entry, files: value.files }
         const result = value.id ? await sdk.api.experimental.artifacts.update({ ...input, artifactID: value.id }) : await sdk.api.experimental.artifacts.create({ ...input, provider: "local" })
         if (directory === props.directory()) { setDraft({ ...value, id: result.data.id, updated: result.data.time.updated }); setDirty(false) }
@@ -105,20 +119,30 @@ export function OpenChatArtifactStudio(props: { directory: () => string | undefi
     <div class="mt-2 flex flex-col gap-2">
       <p class="text-xs">{ar() ? "مكتبة ملفات نصية محلية على الخادم، مع قوالب مستندات وجداول وعروض وتصميم SVG ومواقع. محرر مصدر، وليس محرر Office أصليًا. المعاينة نصية فقط ولا تشغّل الكود." : "Local server text-artifact library with document, CSV, slide, SVG and site templates. Source editor, not native Office editing. Preview is text-only; code is not executed."}</p>
       <div class="flex flex-wrap gap-2"><button class={button} type="button" disabled={busy()} onClick={() => void refresh()}>{ar() ? "تحميل المكتبة" : "Load library"}</button><For each={Object.keys(templates) as (keyof typeof templates)[]}>{kind => <button class={button} type="button" disabled={busy() || dirty()} onClick={() => template(kind)}>{kind}</button>}</For></div>
-      <For each={items()}>{item => <button type="button" class={button} disabled={dirty() || busy()} onClick={() => void load(item)}><bdi>{item.title}</bdi></button>}</For>
+      <input class={field} value={search()} onInput={e => setSearch(e.currentTarget.value)} placeholder={ar() ? "البحث في المكتبة" : "Search library"} /><label class="text-xs flex items-center gap-2"><input type="checkbox" checked={showRevisions()} onChange={e => setShowRevisions(e.currentTarget.checked)} />{ar() ? "عرض الإصدارات المحفوظة" : "Show saved revisions"}</label>
+      <For each={items().filter(i => (showRevisions() || !i.title.startsWith("Revision · ")) && i.title.toLowerCase().includes(search().trim().toLowerCase()))}>{item => <button type="button" class={button} disabled={dirty() || busy()} onClick={() => void load(item)}><bdi>{item.title}</bdi></button>}</For>
       <input disabled={busy()} class={field} maxLength={120} value={draft().title} onInput={e => { setDraft(v => ({ ...v, title: e.currentTarget.value })); setDirty(true) }} placeholder={ar() ? "العنوان" : "Title"} />
       <select class={field} value={file()} onChange={e => setFile(e.currentTarget.value)}><For each={Object.keys(draft().files)}>{name => <option value={name} selected={file() === name}>{name}</option>}</For></select>
       <div class="flex gap-2"><input class={field} value={newFile()} onInput={e => setNewFile(e.currentTarget.value)} placeholder="file.md" /><button type="button" class={button} onClick={addFile}>{ar() ? "إضافة ملف" : "Add file"}</button></div>
+      <div class="flex flex-wrap gap-2">
+        <button type="button" class={button} disabled={busy() || file() === draft().entry} onClick={() => { setDraft(v => ({ ...v, entry: file() })); setDirty(true) }}>{ar() ? "تعيين الملف الرئيسي" : "Set entry file"}</button>
+        <button type="button" class={button} disabled={busy() || file() === draft().entry} onClick={() => setRemoveFile(file())}>{ar() ? "حذف الملف من المسودة" : "Remove file from draft"}</button>
+        <Show when={removeFile()}>{name => <><button type="button" class={button} disabled={busy()} onClick={() => { if (name() !== draft().entry) { const files = { ...draft().files }; delete files[name()]; setDraft(v => ({ ...v, files })); setFile(draft().entry); setDirty(true) } setRemoveFile(undefined) }}>{ar() ? "تأكيد الحذف" : "Confirm removal"} · {name()}</button><button type="button" class={button} onClick={() => setRemoveFile(undefined)}>{ar() ? "إلغاء" : "Cancel"}</button></>}</Show>
+      </div>
+      <OpenChatOfficeGrid filename={file()} content={draft().files[file()] ?? ""} disabled={busy()} onChange={text => { setDraft(v => ({ ...v, files: { ...v.files, [file()]: text } })); setDirty(true) }} />
       <Show when={file() === "design.svg"}><div class="rounded-lg border border-v2-border-border-muted p-2 flex flex-col gap-2">
         <p class="text-xs">{ar() ? "تصميم بطاقة SVG — عدّل النص والألوان ثم طبّق" : "SVG card designer — edit text and colors, then apply"}</p>
-        <svg viewBox="0 0 800 450" class="w-full rounded"><rect width="800" height="450" fill={designBG()} /><text x="400" y="225" text-anchor="middle" font-size="48" fill={designFG()}>{designTitle()}</text></svg>
+        <svg viewBox="0 0 800 450" class="w-full rounded"><rect width="800" height="450" fill={designBG()} /><text x={designX()} y={designY()} text-anchor="middle" font-size={designSize()} fill={designFG()}>{designTitle()}</text></svg>
         <input class={field} maxLength={80} value={designTitle()} onInput={e => setDesignTitle(e.currentTarget.value)} />
         <div class="flex gap-3"><label class="text-xs">{ar() ? "الخلفية" : "Background"} <input type="color" value={designBG()} onInput={e => setDesignBG(e.currentTarget.value)} /></label><label class="text-xs">{ar() ? "النص" : "Text"} <input type="color" value={designFG()} onInput={e => setDesignFG(e.currentTarget.value)} /></label></div>
+        <label class="text-xs">X <input type="range" min="0" max="800" value={designX()} onInput={e => setDesignX(Number(e.currentTarget.value))} /></label>
+        <label class="text-xs">Y <input type="range" min="0" max="450" value={designY()} onInput={e => setDesignY(Number(e.currentTarget.value))} /></label>
+        <label class="text-xs">{ar() ? "حجم الخط" : "Font size"} <input type="range" min="12" max="100" value={designSize()} onInput={e => setDesignSize(Number(e.currentTarget.value))} /></label>
         <button type="button" class={button} disabled={busy()} onClick={applyDesign}>{ar() ? "تطبيق على ملف SVG" : "Apply to SVG file"}</button>
       </div></Show>
       <textarea disabled={busy()} class={field + " font-mono min-h-40"} dir="auto" maxLength={200000} value={draft().files[file()] ?? ""} onInput={e => { const text = e.currentTarget.value; setDraft(v => ({ ...v, files: { ...v.files, [file()]: text } })); setDirty(true) }} />
       <details><summary class="cursor-pointer text-xs">{ar() ? "معاينة نصية آمنة" : "Safe text preview"}</summary><pre class="max-h-64 overflow-auto whitespace-pre-wrap break-words text-xs">{draft().files[file()]}</pre></details>
-      <div class="flex flex-wrap gap-2"><button type="button" class={button} disabled={busy() || !draft().title.trim() || !props.directory()} onClick={() => setConfirm("save")}>{ar() ? "حفظ" : "Save"}</button><button type="button" class={button} onClick={download}>{ar() ? "تنزيل الملف" : "Download file"}</button><button type="button" class={button} disabled={busy() || !draft().id} onClick={() => setConfirm("delete")}>{ar() ? "حذف" : "Delete"}</button><button type="button" class={button} disabled={busy()} onClick={() => setConfirm("reset")}>{ar() ? "مسودة جديدة" : "New draft"}</button></div>
+      <div class="flex flex-wrap gap-2"><button type="button" class={button} disabled={busy() || !draft().title.trim() || !props.directory()} onClick={() => setConfirm("save")}>{ar() ? "حفظ" : "Save"}</button><button type="button" class={button} disabled={busy() || !draft().title.trim() || !props.directory()} onClick={() => setConfirm("revision")}>{ar() ? "حفظ إصدار مستقل" : "Save separate revision"}</button><button type="button" class={button} disabled={busy() || !draft().title.trim() || !props.directory()} onClick={() => setConfirm("copy")}>{ar() ? "حفظ نسخة جديدة" : "Save as new copy"}</button><button type="button" class={button} onClick={download}>{ar() ? "تنزيل الملف" : "Download file"}</button><button type="button" class={button} disabled={busy() || !draft().id} onClick={() => setConfirm("delete")}>{ar() ? "حذف" : "Delete"}</button><button type="button" class={button} disabled={busy()} onClick={() => setConfirm("reset")}>{ar() ? "مسودة جديدة" : "New draft"}</button></div>
       <Show when={confirm()}><div class="flex gap-2"><button type="button" class={button} disabled={busy()} onClick={() => void commit()}>{ar() ? "تأكيد" : "Confirm"} · {confirm()}</button><button type="button" class={button} onClick={() => setConfirm(undefined)}>{ar() ? "إلغاء" : "Cancel"}</button></div></Show>
       <p role="status" class="text-xs">{status()}</p>
     </div>

@@ -1,4 +1,4 @@
-import { createEffect, createSignal, For, Show, onCleanup } from "solid-js"
+import { createEffect, createSignal, For, Show, onCleanup, untrack } from "solid-js"
 import { Schema } from "effect"
 import { Persistence } from "@/runtime/persistence/schema"
 import { Persist, persisted } from "@/runtime/persistence/storage"
@@ -84,7 +84,7 @@ export function OpenChatWorkHub(props: { directory: () => string | undefined }) 
     ++generation
     setRuns([]); setJobs([]); setReview(undefined); setStop(undefined); setContinueRun(undefined); setReport(undefined)
     if (!open()) return
-    void refresh()
+    untrack(() => void refresh())
     const timer = setInterval(() => void refresh(), 5000)
     onCleanup(() => { clearInterval(timer); ++generation })
   })
