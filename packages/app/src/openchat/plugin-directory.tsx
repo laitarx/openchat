@@ -4,7 +4,7 @@ import { useData } from "@/runtime/server/current"
 import { useLanguage } from "@/runtime/i18n/language"
 import { usePlatform } from "@/runtime/platform/platform"
 import { showToast } from "@/shell/notifications/toast"
-import { integrations, integrationConfig, integrationServerName, type Integration } from "./plugin-catalog"
+import { integrations, integrationConfig, integrationServerName, customIntegration, type Integration } from "./plugin-catalog"
 
 export function OpenChatPluginDirectory(props: { directory: () => string | undefined; onAdded: () => void }) {
   const language = useLanguage()
@@ -15,6 +15,9 @@ export function OpenChatPluginDirectory(props: { directory: () => string | undef
   const [review, setReview] = createSignal<{ item: Integration; directory: string }>()
   const ar = () => language.locale() === "ar"
   const [query, setQuery] = createSignal("")
+  const [customName, setCustomName] = createSignal("")
+  const [customUrl, setCustomUrl] = createSignal("")
+  const custom = createMemo(() => customIntegration(customName(), customUrl()))
   const list = createMemo(() => {
     const term = query().trim().toLowerCase()
     return integrations.filter((item) => !term || [item.name, item.category, item.note.en, item.note.ar].some((value) => value.toLowerCase().includes(term)))
@@ -46,6 +49,7 @@ export function OpenChatPluginDirectory(props: { directory: () => string | undef
       await sdk.api.experimental.mcp.add({ server: name, location, config })
       data.location.mcp.server.invalidate(location)
       await data.location.mcp.server.sync(location)
+      if (data.location.mcp.server.list(location)?.find((server) => server.name === name)?.status.status !== "disabled") throw new Error("Disabled registration was not confirmed")
       if (target.directory === props.directory()) props.onAdded()
       setReview(undefined)
       showToast({ title: ar() ? "أُضيفت الإضافة معطّلة مؤقتًا؛ راجع الصلاحيات قبل التفعيل" : "Added disabled for this runtime; review permissions before enabling" })
@@ -69,6 +73,24 @@ export function OpenChatPluginDirectory(props: { directory: () => string | undef
             </div>
           </section>
         )}</Show>
+        <details class="rounded-lg border border-v2-border-border-muted p-2">
+          <summary class="cursor-pointer text-xs font-medium">{ar() ? "إضافة MCP مخصص" : "Add custom MCP"}</summary>
+          <div class="mt-2 flex flex-col gap-2">
+            <p class="text-xs">{ar() ? "اكتب اسمًا فريدًا بالإنجليزية وعنوان HTTPS من ناشر تثق به. لا تضع رموز الدخول أو الأسرار في الرابط. الإضافة لن تتصل تلقائيًا." : "Enter a unique ASCII name and an HTTPS endpoint from a trusted publisher. Do not include credentials or tokens in the URL. Registration does not connect automatically."}</p>
+            <label class="flex flex-col gap-1 text-xs">
+              {ar() ? "اسم الخادم" : "Server name"}
+              <input class="rounded-lg border border-v2-border-border-muted bg-v2-background-bg-base p-2" dir="ltr" maxLength={40} value={customName()} onInput={(event) => setCustomName(event.currentTarget.value)} />
+            </label>
+            <label class="flex flex-col gap-1 text-xs">
+              {ar() ? "عنوان MCP" : "MCP endpoint"}
+              <input class="rounded-lg border border-v2-border-border-muted bg-v2-background-bg-base p-2" dir="ltr" maxLength={500} value={customUrl()} onInput={(event) => setCustomUrl(event.currentTarget.value)} />
+            </label>
+            <div class="flex flex-wrap gap-2">
+              <button type="button" class={button} disabled={!custom() || !props.directory() || !!pending()} onClick={() => { const item = custom(); const directory = props.directory(); if (item && directory) setReview({ item, directory }) }}>{ar() ? "مراجعة الإضافة" : "Review custom server"}</button>
+              <button type="button" class={button} disabled={!custom()} onClick={() => { const item = custom(); if (item) copyConfig(item) }}>{ar() ? "نسخ الإعداد المعطّل" : "Copy disabled configuration"}</button>
+            </div>
+          </div>
+        </details>
         <input class="rounded-lg border border-v2-border-border-muted bg-v2-background-bg-base p-2 text-sm" aria-label={ar() ? "البحث في الإضافات" : "Search integrations"} value={query()} onInput={(event) => setQuery(event.currentTarget.value)} />
         <For each={list()} fallback={<p class="text-xs">{ar() ? "لا توجد نتائج" : "No integrations found"}</p>}>{(item) => (
           <div class="flex flex-col gap-1 rounded-lg border border-v2-border-border-muted p-2">

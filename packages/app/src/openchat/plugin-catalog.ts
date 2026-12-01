@@ -43,3 +43,18 @@ export function integrationConfig(item: Integration) {
 export function integrationServerName(item: Integration) {
   return "openchat_" + item.id
 }
+
+/** A human-entered remote endpoint, never a model-supplied URL or credential. */
+export function customIntegration(name: string, endpoint: string): Integration | undefined {
+  const id = name.trim().toLowerCase()
+  if (!/^[a-z][a-z0-9_]{0,39}$/.test(id) || endpoint.length > 500) return
+  try {
+    const url = new URL(endpoint.trim())
+    if (url.protocol !== "https:" || url.username || url.password || url.hash || url.search) return
+    return {
+      id: "custom_" + id, name: id, category: "local",
+      docs: url.origin, url: url.href,
+      note: { en: "User-configured remote server; review the publisher and permission scope", ar: "خادم يحدده المستخدم؛ راجع الناشر ونطاق الصلاحيات" },
+    }
+  } catch { return }
+}

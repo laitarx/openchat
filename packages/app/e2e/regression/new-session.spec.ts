@@ -1697,6 +1697,10 @@ test("OpenChat: distinct task model preferences survive reload and apply without
   await apply.click()
   await expect(page.locator('[data-action="composer-model"]')).toContainText("Everyday")
   expect(prompts).toHaveLength(0)
+  await view.editor.fill("Task model test")
+  await submit(page).click()
+  await expect.poll(() => prompts.length).toBe(1)
+  expect(prompts[0]).toMatchObject({ body: { text: "Task model test", metadata: { model: { providerID: "opencode", modelID: "everyday" } } } })
 })
 
 test("OpenChat: plugin directory searches and reviews disabled registration without automatic connection", async ({ page }) => {
