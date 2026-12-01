@@ -13,7 +13,7 @@ import type { ComposerModel } from "@/composer/model"
 import { insertNote, MAX_NOTE_LENGTH } from "./context"
 import { OpenChatProfiles } from "./profiles"
 import { encodeNoteBackup, parseNoteBackup } from "./note-backup"
-import { appendCandidate, memoryEntries, removeMemoryEntry, reconcileNoteDraft } from "./memory-capture"
+import { appendCandidate, mergeImportedMemory, memoryEntries, removeMemoryEntry, reconcileNoteDraft } from "./memory-capture"
 
 const labels = {
   en: {
@@ -48,6 +48,11 @@ const labels = {
     conflict: "The saved note changed in another open view. Copy your unsaved edits if needed, then reload the saved note before saving again.",
     reload: "Reload saved note",
     copyDraft: "Copy unsaved note",
+    import: "Import memory from another assistant",
+    importHelp: "Paste only the preferences or memories you want to keep, not a full chat export. Review the merged draft, remove sensitive information, then save. Nothing is transmitted.",
+    importText: "Memory text to import",
+    importPreview: "Merge into unsaved draft",
+    importInvalid: "Import is empty, invalid or exceeds the note limit.",
   },
   ar: {
     title: "الذاكرة وتعليمات المشروع",
@@ -81,6 +86,11 @@ const labels = {
     conflict: "تغيّرت الملاحظة المحفوظة في نافذة أخرى. انسخ تعديلاتك إن احتجت إليها ثم أعد تحميل الملاحظة قبل الحفظ.",
     reload: "إعادة تحميل الملاحظة المحفوظة",
     copyDraft: "نسخ الملاحظة غير المحفوظة",
+    import: "استيراد الذاكرة من مساعد آخر",
+    importHelp: "الصق التفضيلات أو الذكريات التي تريد الاحتفاظ بها فقط، لا سجل المحادثات كاملًا. راجع المسودة المدمجة واحذف المعلومات الحساسة ثم احفظها. لن يُرسل شيء.",
+    importText: "نص الذاكرة المراد استيرادها",
+    importPreview: "دمج في المسودة غير المحفوظة",
+    importInvalid: "النص فارغ أو غير صالح أو يتجاوز الحد.",
   },
 }
 const buttonClass = "min-h-9 rounded-lg border border-v2-border-border-muted px-3 py-2 text-[13px] leading-4 hover:bg-v2-overlay-simple-overlay-hover disabled:opacity-50 focus-visible:-outline-offset-2"
@@ -143,7 +153,7 @@ function NoteEditor(props: MemoryActions & { label: string; directory?: string; 
   const language = useLanguage()
   const platform = usePlatform()
   const copy = () => labels[language.locale() === "ar" ? "ar" : "en"]
-  const [draft, setDraft] = createStore({ text: props.value(), base: props.value(), backup: "" })
+  const [draft, setDraft] = createStore({ text: props.value(), base: props.value(), backup: "", imported: "" })
   const conflict = () => props.value() !== draft.base && draft.text !== props.value()
   createEffect(() => {
     const next = reconcileNoteDraft({ text: draft.text, base: draft.base }, props.value())
@@ -151,6 +161,7 @@ function NoteEditor(props: MemoryActions & { label: string; directory?: string; 
   })
   const kind = () => props.directory ? "project" as const : "personal" as const
   const restored = createMemo(() => parseNoteBackup(draft.backup, kind()))
+  const imported = createMemo(() => mergeImportedMemory(draft.text, draft.imported))
   const canInsert = () =>
     props.allowed?.() !== false && !!props.value().trim() && props.composer.mode() === "normal" && !props.composer.uploads().length
 
@@ -257,6 +268,21 @@ function NoteEditor(props: MemoryActions & { label: string; directory?: string; 
             if (text === undefined) return
             setDraft({ text, backup: "" })
           }}>{copy().previewBackup}</button>
+        </div>
+      </details>
+      <details class="rounded-lg border border-v2-border-border-muted p-2">
+        <summary class="cursor-pointer text-xs font-medium">{copy().import}</summary>
+        <div class="mt-2 flex flex-col gap-2">
+          <p class="text-xs leading-5 text-v2-text-text-muted">{copy().importHelp}</p>
+          <label class="flex flex-col gap-1 text-xs">
+            {copy().importText}
+            <textarea dir="auto" class="w-full min-h-20 resize-y rounded-lg border border-v2-border-border-muted bg-v2-background-bg-base p-2 text-xs" maxLength={MAX_NOTE_LENGTH} value={draft.imported} onInput={(event) => setDraft("imported", event.currentTarget.value)} />
+          </label>
+          <Show when={draft.imported && imported() === undefined}><p role="status" class="text-xs">{copy().importInvalid}</p></Show>
+          <button type="button" class={buttonClass} disabled={imported() === undefined || conflict()} onClick={() => {
+            const text = imported()
+            if (text !== undefined && !conflict()) setDraft({ text, imported: "" })
+          }}>{copy().importPreview}</button>
         </div>
       </details>
       <Show when={props.suggest() && props.composer.value().trim()}>

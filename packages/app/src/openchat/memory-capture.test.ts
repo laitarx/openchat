@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { appendCandidate, memoryCandidate, memoryEntries, removeMemoryEntry, reconcileNoteDraft } from "./memory-capture"
+import { appendCandidate, mergeImportedMemory, memoryCandidate, memoryEntries, removeMemoryEntry, reconcileNoteDraft } from "./memory-capture"
 describe("OpenChat explicit memory capture", () => {
   test("only recognizes explicit English and Arabic requests", () => {
     expect(memoryCandidate("Remember that I prefer short replies.")).toBe("I prefer short replies.")
@@ -29,4 +29,11 @@ describe("OpenChat memory management", () => {
     expect(reconcileNoteDraft(dirty, "New")).toBe(dirty)
     expect(reconcileNoteDraft(dirty, "Unsaved")).toEqual({ text: "Unsaved", base: "Unsaved" })
   })
+})
+
+test("import merges only reviewed text and never truncates an over-limit note", () => {
+  expect(mergeImportedMemory("Prefer Arabic", "Prefer Arabic\r\n\r\nPrefer short replies")).toBe("Prefer Arabic\n\nPrefer short replies")
+  expect(mergeImportedMemory("x".repeat(3999), "more")).toBeUndefined()
+  expect(mergeImportedMemory("First", "")).toBeUndefined()
+  expect(mergeImportedMemory("First", "a\u0000b")).toBeUndefined()
 })

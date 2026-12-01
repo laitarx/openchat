@@ -31,3 +31,11 @@ export function reconcileNoteDraft(draft: { text: string; base: string }, saved:
   if (draft.text === draft.base || draft.text === saved) return { text: saved, base: saved }
   return draft
 }
+
+
+/** Import user-reviewed plain text only, with exact paragraph deduplication and no silent truncation. */
+export function mergeImportedMemory(note: string, imported: string): string | undefined {
+  if (!imported.trim() || imported.length > MAX_NOTE_LENGTH || /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/u.test(imported)) return
+  const next = [...new Set([...memoryEntries(note), ...memoryEntries(imported.replace(/\r\n?/g, "\n"))])].join("\n\n")
+  return next.length <= MAX_NOTE_LENGTH ? next : undefined
+}

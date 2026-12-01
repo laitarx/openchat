@@ -5,13 +5,13 @@ import { Persist, persisted } from "@/runtime/persistence/storage"
 import { useServerSDK } from "@/runtime/server/client"
 import { useLanguage } from "@/runtime/i18n/language"
 import type { ComposerModel } from "@/composer/model"
-import { taskIDs, taskModelAvailable, taskModelChoice, taskModelKey, type TaskID, type TaskModel } from "./task-models"
+import { taskIDs, taskModelAvailable, taskModelChoice, taskModelKey, taskStarter, type TaskID, type TaskModel } from "./task-models"
 
 const Entry = Persistence.struct({ task: Schema.Literals(taskIDs), providerID: Schema.String, modelID: Schema.String })
 const Presets = Persistence.struct({ items: Persistence.array(Entry) })
 const labels = {
-  en: { title: "Models by task", task: "Task", model: "Preferred model", none: "No preset", use: "Use task model", save: "Save preference", unavailable: "Saved model is unavailable. Connect its provider or choose another model.", help: "Choose a connected model for each task. Use task model changes the visible composer model; it does not send a message or grant tools. Image, video and speech engines are configured separately. No automatic paid-model fallback.", applied: "Model selection requested; check the composer model.", names: { chat: "Chat", research: "Research", code: "Coding", files: "Files & documents", data: "Data analysis", browser: "Browser", device: "Device tasks", images: "Image requests", video: "Video requests", voice: "Voice requests" } },
-  ar: { title: "النماذج حسب المهمة", task: "المهمة", model: "النموذج المفضل", none: "دون تخصيص", use: "استخدام نموذج المهمة", save: "حفظ التفضيل", unavailable: "النموذج المحفوظ غير متاح. اربط مزوده أو اختر نموذجًا آخر.", help: "حدد نموذجًا متصلًا لكل مهمة. زر الاستخدام يغيّر النموذج الظاهر دون إرسال رسالة أو منح صلاحيات. تُضبط محركات الصور والفيديو والصوت بشكل مستقل. لا استبدال تلقائي بنموذج مدفوع.", applied: "تم طلب تغيير النموذج؛ تحقق من محدد النموذج.", names: { chat: "المحادثة", research: "البحث", code: "البرمجة", files: "الملفات والمستندات", data: "تحليل البيانات", browser: "المتصفح", device: "مهام الجهاز", images: "طلبات الصور", video: "طلبات الفيديو", voice: "طلبات الصوت" } },
+  en: { title: "Models by task", task: "Task", model: "Preferred model", none: "No preset", use: "Use task model", start: "Prepare task with this model", save: "Save preference", unavailable: "Saved model is unavailable. Connect its provider or choose another model.", help: "Choose a connected model for each task. Use task model changes the visible composer model; it does not send a message or grant tools. Image, video and speech engines are configured separately. No automatic paid-model fallback.", applied: "Model selection requested; check the composer model.", names: { chat: "Chat", research: "Research", code: "Coding", files: "Files & documents", data: "Data analysis", browser: "Browser", device: "Device tasks", images: "Image requests", video: "Video requests", voice: "Voice requests", work: "Work", design: "Design", office: "Office", automation: "Automation", skills: "Skills" } },
+  ar: { title: "النماذج حسب المهمة", task: "المهمة", model: "النموذج المفضل", none: "دون تخصيص", use: "استخدام نموذج المهمة", start: "تجهيز المهمة بهذا النموذج", save: "حفظ التفضيل", unavailable: "النموذج المحفوظ غير متاح. اربط مزوده أو اختر نموذجًا آخر.", help: "حدد نموذجًا متصلًا لكل مهمة. زر الاستخدام يغيّر النموذج الظاهر دون إرسال رسالة أو منح صلاحيات. تُضبط محركات الصور والفيديو والصوت بشكل مستقل. لا استبدال تلقائي بنموذج مدفوع.", applied: "تم طلب تغيير النموذج؛ تحقق من محدد النموذج.", names: { chat: "المحادثة", research: "البحث", code: "البرمجة", files: "الملفات والمستندات", data: "تحليل البيانات", browser: "المتصفح", device: "مهام الجهاز", images: "طلبات الصور", video: "طلبات الفيديو", voice: "طلبات الصوت", work: "العمل", design: "التصميم", office: "أوفيس", automation: "الأتمتة", skills: "المهارات" } },
 }
 const button = "rounded-lg border border-v2-border-border-muted px-3 py-2 text-xs disabled:opacity-50"
 const field = "w-full rounded-lg border border-v2-border-border-muted bg-v2-background-bg-base p-2 text-sm"
@@ -42,11 +42,19 @@ export function OpenChatTaskModels(props: { composer: ComposerModel }) {
     setPresets("items", model ? [...rest, { task: task(), ...model }] : rest)
     setApplied(false)
   }
+  const empty = () => !props.composer.value().trim() && props.composer.parts().every((part) => part.type === "text") && !props.composer.uploads().length
   function apply() {
     const item: TaskModel | undefined = saved()
     if (!ready() || !available() || !item || props.composer.model.loading || props.composer.mode() !== "normal") return
     selection().set({ providerID: item.providerID, modelID: item.modelID }, { recent: true })
     setApplied(true)
+  }
+  function start() {
+    if (!empty() || !ready() || !available() || props.composer.model.loading || props.composer.mode() !== "normal") return
+    apply()
+    const text = taskStarter(task(), language.locale() === "ar" ? "ar" : "en")
+    props.composer.onInput(text, [{ type: "text", content: text, start: 0, end: text.length }], text.length)
+    props.composer.restoreFocus(text.length)
   }
   return (
     <details data-slot="openchat-task-models" class="rounded-lg border border-v2-border-border-muted p-2 text-sm">
@@ -74,6 +82,7 @@ export function OpenChatTaskModels(props: { composer: ComposerModel }) {
         </label>
         <Show when={saved() && !available()}><p role="status" class="text-xs">{copy().unavailable}</p></Show>
         <button type="button" class={button} disabled={!ready() || !available() || props.composer.model.loading || props.composer.mode() !== "normal"} onClick={apply}>{copy().use}</button>
+        <button type="button" class={button} disabled={!empty() || !ready() || !available() || props.composer.model.loading || props.composer.mode() !== "normal"} onClick={start}>{copy().start}</button>
         <Show when={applied()}><p role="status" class="text-xs">{copy().applied}</p></Show>
       </section>
     </details>
