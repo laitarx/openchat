@@ -30,6 +30,19 @@ export function OpenChatSkillAuthor(props: { directory?: () => string | undefine
   const [installed, setInstalled] = createSignal<{ id: string; name: string; description?: string; content: string; autoinvoke?: boolean }[]>([])
   const [removeReview, setRemoveReview] = createSignal<SkillDraft>()
   const [importText, setImportText] = createSignal("")
+  const [skillQuery, setSkillQuery] = createSignal("")
+  async function importFile(file: File | undefined) {
+    if (!file || busy()) return
+    setBusy(true)
+    try {
+      if (file.size > 72000) throw Error("Oversized skill")
+      const content = await file.text()
+      if (!parseSkillManifest(content)) throw Error("Unsupported manifest")
+      setImportText(content)
+      setSkillStatus(ar() ? "تم تحميل الملف للمراجعة فقط" : "File loaded for review only")
+    } catch { setSkillStatus(ar() ? "ملف غير مدعوم" : "Unsupported skill file") }
+    finally { setBusy(false) }
+  }
   function importManifest() {
     const value = parseSkillManifest(importText())
     if (!value) { setSkillStatus(ar() ? "صيغة غير مدعومة؛ استخدم ملفًا تعليماتيًا صادرًا من المحرر" : "Unsupported format; use an instruction-only manifest exported by this editor"); return }
@@ -106,9 +119,9 @@ export function OpenChatSkillAuthor(props: { directory?: () => string | undefine
       <Show when={ready()} fallback={<p role="status">{copy().loading}</p>}>
         <section aria-label={copy().title} class="mt-2 flex flex-col gap-2">
           <p class="text-xs text-v2-text-text-muted">{copy().help}</p>
-          <label class="flex flex-col gap-1 text-xs">{copy().name}<input class={field} dir="ltr" maxLength={64} placeholder="research-notes" value={draft.name} onInput={(event) => { setDraft("name", event.currentTarget.value); setStatus(undefined) }} /></label>
-          <label class="flex flex-col gap-1 text-xs">{copy().description}<input class={field} dir="auto" maxLength={500} value={draft.description} onInput={(event) => { setDraft("description", event.currentTarget.value); setStatus(undefined) }} /></label>
-          <label class="flex flex-col gap-1 text-xs">{copy().instructions}<textarea class={field + " min-h-32 resize-y"} dir="auto" maxLength={MAX_SKILL_INSTRUCTIONS} value={draft.instructions} onInput={(event) => { setDraft("instructions", event.currentTarget.value); setStatus(undefined) }} /></label>
+          <label class="flex flex-col gap-1 text-xs">{copy().name}<input class={field} dir="ltr" maxLength={64} placeholder="research-notes" value={draft.name} onInput={(event) => { setDraft("name", event.currentTarget.value); setStatus(undefined); setInstallReview(undefined); setRemoveReview(undefined) }} /></label>
+          <label class="flex flex-col gap-1 text-xs">{copy().description}<input class={field} dir="auto" maxLength={500} value={draft.description} onInput={(event) => { setDraft("description", event.currentTarget.value); setStatus(undefined); setInstallReview(undefined); setRemoveReview(undefined) }} /></label>
+          <label class="flex flex-col gap-1 text-xs">{copy().instructions}<textarea class={field + " min-h-32 resize-y"} dir="auto" maxLength={MAX_SKILL_INSTRUCTIONS} value={draft.instructions} onInput={(event) => { setDraft("instructions", event.currentTarget.value); setStatus(undefined); setInstallReview(undefined); setRemoveReview(undefined) }} /></label>
           <Show when={manifest()} fallback={<p class="text-xs">{copy().invalid}</p>}>{(value) => (
             <div class="flex flex-col gap-1">
               <p class="text-xs">{copy().location}: <bdi>{draft.name.trim()}/SKILL.md</bdi></p>
@@ -128,10 +141,12 @@ export function OpenChatSkillAuthor(props: { directory?: () => string | undefine
           </section>}</Show>
           <button type="button" class={button} disabled={busy()} onClick={() => void listSkills()}>{ar() ? "المهارات المكتشفة" : "List discovered skills"}</button>
           <details class="rounded-lg border border-v2-border-border-muted p-2"><summary class="cursor-pointer text-xs">{ar() ? "استيراد SKILL.md" : "Import SKILL.md"}</summary>
+            <input type="file" class={field} accept=".md,text/markdown,text/plain" disabled={busy()} onChange={e => { const file = e.currentTarget.files?.[0]; e.currentTarget.value = ""; void importFile(file) }} />
             <textarea class={field} rows={4} maxLength={18000} value={importText()} onInput={e => setImportText(e.currentTarget.value)} />
             <button type="button" class={button} disabled={busy()} onClick={importManifest}>{ar() ? "استيراد للمراجعة" : "Import for review"}</button>
           </details>
-          <For each={installed()}>{skill => <div class="text-xs rounded-lg border border-v2-border-border-muted p-2"><bdi>{skill.name}</bdi><p>{skill.description}</p>
+          <input class={field} value={skillQuery()} onInput={e => setSkillQuery(e.currentTarget.value)} placeholder={ar() ? "البحث في المهارات" : "Search installed skills"} />
+          <For each={installed().filter(skill => (skill.name + " " + (skill.description ?? "")).toLowerCase().includes(skillQuery().trim().toLowerCase()))}>{skill => <div class="text-xs rounded-lg border border-v2-border-border-muted p-2"><bdi>{skill.name}</bdi><p>{skill.description}</p>
             <details><summary class="cursor-pointer">{ar() ? "عرض التعليمات" : "View instructions"}</summary><pre class="max-h-48 overflow-auto whitespace-pre-wrap">{skill.content}</pre></details>
             <Show when={skill.autoinvoke === false && skillManifest({ name: skill.id, description: skill.description ?? "", instructions: skill.content }) && skill.id === skill.name}>
               <div class="flex gap-2"><button type="button" class={button} disabled={busy()} onClick={() => { setDraft({ name: skill.id, description: skill.description ?? "", instructions: skill.content }); setInstallReview(undefined) }}>{ar() ? "نسخ إلى المسودة" : "Copy to draft"}</button>

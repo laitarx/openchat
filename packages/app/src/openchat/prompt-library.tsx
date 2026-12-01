@@ -7,7 +7,7 @@ import { Persistence } from "@/runtime/persistence/schema"
 import { useLanguage } from "@/runtime/i18n/language"
 import { useServerSDK } from "@/runtime/server/client"
 import type { ComposerModel } from "@/composer/model"
-import { MAX_TEMPLATES, MAX_TEMPLATE_TEXT, saveTemplate, searchTemplates, validTemplate, type PromptTemplate } from "./prompt-library-data"
+import { MAX_TEMPLATES, MAX_TEMPLATE_TEXT, saveTemplate, searchTemplates, validTemplate, exportTemplates, importTemplates, promptVariables, expandPrompt, type PromptTemplate } from "./prompt-library-data"
 
 const Template = Persistence.struct({ id: Schema.String, title: Schema.String, text: Schema.String })
 const Library = Persistence.struct({ items: Persistence.array(Template) })
@@ -27,6 +27,11 @@ export function OpenChatPromptLibrary(props: { composer: ComposerModel }) {
   const [base, setBase] = createSignal("")
   const [query, setQuery] = createSignal("")
   const [remove, setRemove] = createSignal(false)
+  const [backup, setBackup] = createSignal("")
+  const [backupStatus, setBackupStatus] = createSignal("")
+  const [variables, setVariables] = createSignal<Record<string,string>>({})
+  const [variableReview, setVariableReview] = createSignal<string>()
+  const ar = () => language.locale() === "ar"
   const chosen = () => library.items.find((item) => item.id === draft.id)
   const stamp = (item: PromptTemplate | undefined) => item ? JSON.stringify([item.id, item.title, item.text]) : ""
   const conflict = () => !!draft.id && stamp(chosen()) !== base()
@@ -37,7 +42,7 @@ export function OpenChatPromptLibrary(props: { composer: ComposerModel }) {
     const item = library.items.find((entry) => entry.id === id)
     setDraft(item ? { ...item } : { id: "", title: "", text: "" })
     setBase(stamp(item))
-    setRemove(false)
+    setRemove(false); setVariables({}); setVariableReview(undefined)
   }
   function save() {
     if (!ready() || conflict() || !validTemplate(library.items, draft)) return
@@ -51,8 +56,26 @@ export function OpenChatPromptLibrary(props: { composer: ComposerModel }) {
     if (!empty() || conflict() || dirty()) return
     const item = chosen()
     if (!item) return
-    props.composer.onInput(item.text, [{ type: "text", content: item.text, start: 0, end: item.text.length }], item.text.length)
-    props.composer.restoreFocus(item.text.length)
+    if (promptVariables(item.text).length) { setVariables({}); setVariableReview(stamp(item)); return }
+    insertText(item.text)
+  }
+  function insertText(text: string) {
+    if (!empty()) return
+    props.composer.onInput(text, [{ type: "text", content: text, start: 0, end: text.length }], text.length)
+    props.composer.restoreFocus(text.length)
+    setVariableReview(undefined)
+  }
+  function fill() {
+    const item = chosen()
+    if (!item || dirty() || conflict() || variableReview() !== stamp(item)) return
+    const text = expandPrompt(item.text, variables())
+    if (text !== undefined) insertText(text)
+  }
+  function mergeBackup() {
+    if (!ready() || dirty()) return
+    const next = importTemplates(backup(), library.items, uuid)
+    if (!next) { setBackupStatus(ar() ? "حزمة غير صالحة أو أسماء مكررة أو تجاوز الحد" : "Invalid backup, duplicate names or capacity exceeded"); return }
+    setLibrary("items", next); setBackup(""); setBackupStatus(ar() ? "تم دمج الأوامر دون استبدال" : "Prompts merged without overwrite")
   }
   function erase() {
     if (!remove() || conflict() || !chosen()) return
@@ -85,6 +108,21 @@ export function OpenChatPromptLibrary(props: { composer: ComposerModel }) {
             <button class={button} type="button" disabled={!chosen() || conflict() || dirty()} onClick={() => setRemove(true)}>{copy().remove}</button>
           </div>
           <Show when={remove()}><div class="flex gap-2 text-xs"><button class={button} type="button" onClick={erase}>{copy().remove} — {draft.title}</button><button class={button} type="button" onClick={() => setRemove(false)}>{language.locale() === "ar" ? "إلغاء" : "Cancel"}</button></div></Show>
+          <Show when={variableReview() && chosen() && !dirty() && !conflict()}>
+            <section class="flex flex-col gap-2 rounded-lg border border-v2-border-border-muted p-2">
+              <p class="text-xs">{ar() ? "املأ المتغيرات قبل الإدراج" : "Fill variables before insertion"}</p>
+              <For each={promptVariables(chosen()?.text ?? "")}>{name => <label class="text-xs">{name}<input class={field} value={variables()[name] ?? ""} maxLength={2000} onInput={e => setVariables(v => ({...v,[name]:e.currentTarget.value}))} /></label>}</For>
+              <button type="button" class={button} disabled={!empty() || expandPrompt(chosen()?.text ?? "", variables()) === undefined} onClick={fill}>{copy().insert}</button>
+              <button type="button" class={button} onClick={() => setVariableReview(undefined)}>{ar() ? "إلغاء" : "Cancel"}</button>
+            </section>
+          </Show>
+          <details class="rounded-lg border border-v2-border-border-muted p-2"><summary class="cursor-pointer text-xs">{ar() ? "نسخ واستيراد المكتبة" : "Library backup and import"}</summary>
+            <p class="text-xs">{ar() ? "استخدم {{topic}} في نص الأمر لإدخال متغير. النسخة تشمل نصوص الأوامر؛ لا تشارك أسرارًا." : "Use {{topic}} in a prompt for a variable. Backup includes prompt text; do not share secrets."}</p>
+            <button type="button" class={button} onClick={() => setBackup(exportTemplates(library.items))}>{ar() ? "إعداد نسخة JSON" : "Prepare JSON backup"}</button>
+            <textarea class={field} rows={4} maxLength={500000} value={backup()} onInput={e => setBackup(e.currentTarget.value)} />
+            <button type="button" class={button} disabled={dirty() || !backup().trim()} onClick={mergeBackup}>{ar() ? "دمج دون استبدال" : "Merge without overwrite"}</button>
+            <p role="status" class="text-xs">{backupStatus()}</p>
+          </details>
           <p class="text-xs text-v2-text-text-muted">{copy().limit} · {library.items.length}/{MAX_TEMPLATES}</p>
         </section>
       </Show>

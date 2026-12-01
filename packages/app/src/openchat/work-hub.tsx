@@ -28,6 +28,9 @@ export function OpenChatWorkHub(props: { directory: () => string | undefined }) 
   const [busy, setBusy] = createSignal(false)
   const [status, setStatus] = createSignal("")
   const [runs, setRuns] = createSignal<Run[]>([])
+  const [runQuery, setRunQuery] = createSignal("")
+  const [runFilter, setRunFilter] = createSignal("all")
+  const visibleRuns = () => runs().filter(run => (runFilter() === "all" || (runFilter() === "running" ? run.running : runFilter() === "approval" ? run.approvals > 0 : !run.running)) && (run.title + " " + run.id).toLowerCase().includes(runQuery().trim().toLowerCase())).sort((a,b) => b.time.updated - a.time.updated)
   const [jobs, setJobs] = createSignal<Job[]>([])
   type Choice = { id: string; providerID: string; name: string; capabilities: { tools: boolean; input: string[] }; limit: { context: number }; cost: { input: number; output: number }[] }
   const [choices, setChoices] = createSignal<Choice[]>([])
@@ -65,6 +68,13 @@ export function OpenChatWorkHub(props: { directory: () => string | undefined }) 
       setReport({ id: run.id, text })
     } catch { setStatus(ar() ? "تعذر قراءة سجل المهمة" : "Could not read task report") }
     finally { setBusy(false) }
+  }
+  function downloadReport() {
+    const value = report()
+    if (!value?.text) return
+    const url = URL.createObjectURL(new Blob([value.text], {type:"text/plain;charset=utf-8"}))
+    try { const link = document.createElement("a"); link.href=url; link.download="openchat-work-report.txt"; document.body.appendChild(link); link.click(); link.remove() }
+    finally { URL.revokeObjectURL(url) }
   }
   async function resume() {
     const run = continueRun(), directory = props.directory(), text = followup().trim()
@@ -161,13 +171,16 @@ export function OpenChatWorkHub(props: { directory: () => string | undefined }) 
       <button type="button" class={button} disabled={!ready() || !preferred() || !goal().trim() || !props.directory() || busy()} onClick={() => { const directory = props.directory(), choice = preferred(); if (directory && choice) setReview({ directory, providerID: choice.providerID, modelID: choice.modelID, goal: goal().trim(), task: task() }) }}>{ar() ? "مراجعة المهمة" : "Review task"}</button>
       <Show when={review()}>{approved => <><div class="rounded border border-v2-border-border-muted p-2 text-xs"><bdi>{approved().task} · {approved().providerID} / {approved().modelID}</bdi><pre dir="auto" class="max-h-32 overflow-auto whitespace-pre-wrap break-words">{approved().goal}</pre></div><p class="text-xs">{ar() ? "سيُرسل الهدف إلى النموذج المحدد وقد تُحسب تكاليف المزود. تبقى صلاحيات الأدوات بيد المحرك." : "The goal will be sent to the selected model; provider charges may apply. Engine permissions still apply."}</p><div class="flex gap-2"><button type="button" class={button} onClick={() => void launch()}>{ar() ? "ابدأ المهمة" : "Start task"}</button><button type="button" class={button} onClick={() => setReview(undefined)}>{ar() ? "إلغاء" : "Cancel"}</button></div></>}</Show>
       <button type="button" class={button} disabled={busy() || !props.directory()} onClick={() => void refresh()}>{ar() ? "تحديث المهام" : "Refresh tasks"}</button>
-      <For each={runs()} fallback={<p class="text-xs">{ar() ? "لا توجد مهام ظاهرة" : "No tasks shown"}</p>}>{run => <div class="rounded-lg border border-v2-border-border-muted p-2 text-xs flex flex-col gap-1"><bdi>{run.title}</bdi><bdi>{run.id}</bdi><span>{run.running ? (ar() ? "قيد التنفيذ" : "Running") : run.outcome ?? (ar() ? "خامل أو غير مكتمل" : "Idle or incomplete")}</span>
+      <div class="flex flex-wrap gap-2 text-xs"><span>{ar() ? "المهام" : "Tasks"}: {runs().length}</span><span>{ar() ? "تعمل" : "Running"}: {runs().filter(r=>r.running).length}</span><span>{ar() ? "تنتظر موافقة" : "Awaiting approval"}: {runs().filter(r=>r.approvals>0).length}</span></div>
+      <input class={field} placeholder={ar() ? "بحث في المهام" : "Search tasks"} value={runQuery()} onInput={e=>setRunQuery(e.currentTarget.value)} />
+      <select class={field} value={runFilter()} onChange={e=>setRunFilter(e.currentTarget.value)}><option value="all">{ar()?"الكل":"All"}</option><option value="running">{ar()?"قيد التنفيذ":"Running"}</option><option value="approval">{ar()?"بانتظار الموافقة":"Awaiting approval"}</option><option value="idle">{ar()?"غير نشط":"Not running"}</option></select>
+      <For each={visibleRuns()} fallback={<p class="text-xs">{ar() ? "لا توجد مهام ظاهرة" : "No tasks shown"}</p>}>{run => <div class="rounded-lg border border-v2-border-border-muted p-2 text-xs flex flex-col gap-1"><bdi>{run.title}</bdi><bdi>{run.id}</bdi><span>{run.running ? (ar() ? "قيد التنفيذ" : "Running") : run.outcome ?? (ar() ? "خامل أو غير مكتمل" : "Idle or incomplete")}</span>
         <Show when={run.approvals > 0}><span>{ar() ? "طلبات موافقة معلقة" : "Pending approvals"}: {run.approvals}</span></Show>
         <div class="flex flex-wrap gap-2"><button type="button" class={button} onClick={() => tabs.previewSession({ server: server.key, sessionId: run.id })}>{ar() ? "فتح المحادثة والموافقات" : "Open conversation and approvals"}</button><button type="button" class={button} disabled={busy()} onClick={() => void readReport(run)}>{ar() ? "آخر المخرجات" : "Recent output"}</button><button type="button" class={button} disabled={busy() || !run.model} onClick={() => { setContinueRun(run); setFollowup("") }}>{ar() ? "متابعة المهمة" : "Continue task"}</button></div><button type="button" class={button} disabled={busy()} onClick={() => setStop({ id: run.id, job: false, directory: props.directory(), sessionID: run.id })}>{ar() ? "طلب إيقاف المحادثة" : "Request session stop"}</button>
         <For each={jobs().filter(j => j.sessionID === run.id)}>{j => <div class="flex flex-wrap items-center gap-2"><bdi>{j.title ?? j.kind} · {j.status}</bdi><Show when={j.status === "running"}><button type="button" class={button} disabled={busy()} onClick={() => setStop({ id: j.id, job: true, directory: props.directory(), sessionID: run.id })}>{ar() ? "إيقاف العمل" : "Stop job"}</button></Show></div>}</For>
       </div>}</For>
       <Show when={continueRun()}>{run => <section class="rounded-lg border border-v2-border-border-muted p-2 flex flex-col gap-2"><p class="text-xs">{ar() ? "متابعة المحادثة نفسها بالنموذج التالي؛ لا إعادة تشغيل تلقائية للأوامر السابقة." : "Continue the same conversation with this model; no automatic replay of previous commands."} <bdi>{run().model?.providerID} / {run().model?.id}</bdi></p><textarea class={field} rows={3} maxLength={16000} value={followup()} onInput={e => setFollowup(e.currentTarget.value)} /><div class="flex gap-2"><button type="button" class={button} disabled={busy() || !followup().trim()} onClick={() => void resume()}>{ar() ? "تأكيد المتابعة" : "Confirm continuation"}</button><button type="button" class={button} onClick={() => setContinueRun(undefined)}>{ar() ? "إلغاء" : "Cancel"}</button></div></section>}</Show>
-      <Show when={report()}>{value => <section class="rounded-lg border border-v2-border-border-muted p-2 text-xs"><bdi>{value().id}</bdi><pre class="max-h-72 overflow-auto whitespace-pre-wrap break-words" dir="auto">{value().text || (ar() ? "لا توجد مخرجات نصية حديثة" : "No recent text output")}</pre><button type="button" class={button} onClick={() => setReport(undefined)}>{ar() ? "إغلاق" : "Close"}</button></section>}</Show>
+      <Show when={report()}>{value => <section class="rounded-lg border border-v2-border-border-muted p-2 text-xs"><bdi>{value().id}</bdi><pre class="max-h-72 overflow-auto whitespace-pre-wrap break-words" dir="auto">{value().text || (ar() ? "لا توجد مخرجات نصية حديثة" : "No recent text output")}</pre><button type="button" class={button} disabled={!value().text} onClick={downloadReport}>{ar() ? "تنزيل التقرير النصي" : "Download text report"}</button><button type="button" class={button} onClick={() => setReport(undefined)}>{ar() ? "إغلاق" : "Close"}</button></section>}</Show>
       <Show when={stop()}><div class="flex gap-2"><button type="button" class={button} onClick={() => void cancel()}>{ar() ? "تأكيد الإيقاف" : "Confirm stop"}</button><button type="button" class={button} onClick={() => setStop(undefined)}>{ar() ? "إلغاء" : "Cancel"}</button></div></Show>
       <p role="status" class="text-xs">{status()}</p>
     </div>

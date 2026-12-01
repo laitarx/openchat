@@ -87,13 +87,32 @@ export function OpenChatPluginDirectory(props: { directory: () => string | undef
     } catch { showToast({ variant: "error", title: ar() ? "تعذر فصل الحساب" : "Could not remove account" }) }
     finally { setPending(undefined); await loadAccounts() }
   }
+  const [runtime, setRuntime] = createSignal<{name:string; status:string}[]>([])
+  const [runtimeDirectory, setRuntimeDirectory] = createSignal<string>()
+  async function loadRuntime() {
+    const directory = props.directory()
+    if (!directory || pending()) return
+    setPending("runtime"); setRuntime([]); setRuntimeDirectory(undefined)
+    try {
+      const location = {directory}
+      data.location.mcp.server.invalidate(location)
+      await data.location.mcp.server.sync(location)
+      if (directory !== props.directory()) return
+      const list = data.location.mcp.server.list(location)
+      if (!list) throw Error("Unavailable")
+      setRuntime(list.map(item => ({ name: item.name, status: item.status.status })))
+      setRuntimeDirectory(directory)
+    } catch { showToast({ variant: "error", title: ar() ? "تعذر تحميل حالة الاتصال" : "Could not load connection status" }) }
+    finally { setPending(undefined) }
+  }
   const [query, setQuery] = createSignal("")
+  const [category, setCategory] = createSignal("all")
   const [customName, setCustomName] = createSignal("")
   const [customUrl, setCustomUrl] = createSignal("")
   const custom = createMemo(() => customIntegration(customName(), customUrl()))
   const list = createMemo(() => {
     const term = query().trim().toLowerCase()
-    return integrations.filter((item) => !term || [item.name, item.category, item.note.en, item.note.ar].some((value) => value.toLowerCase().includes(term)))
+    return integrations.filter((item) => (category() === "all" || item.category === category()) && (!term || [item.name, item.category, item.note.en, item.note.ar].some((value) => value.toLowerCase().includes(term))))
   })
   const button = "rounded-lg border border-v2-border-border-muted px-3 py-2 text-xs hover:bg-v2-overlay-simple-overlay-hover"
   function copyConfig(item: (typeof integrations)[number]) {
@@ -143,6 +162,7 @@ export function OpenChatPluginDirectory(props: { directory: () => string | undef
       <summary class="cursor-pointer text-sm font-medium">{ar() ? "دليل الإضافات" : "Plugin directory"}</summary>
       <div class="mt-3 flex flex-col gap-2">
         <p class="text-xs leading-5 text-v2-text-text-muted">{ar() ? "اكتشف إضافات معروفة. الإعداد المنسوخ معطّل افتراضيًا، ولا يثبت الإضافة أو يربط حسابك. ادمجه في إعدادات OpenChat دون حذف الإعدادات الحالية، ثم استخدم إدارة MCP للمراجعة والتفعيل وتسجيل الدخول. لا تُرسل مفاتيح API في المحادثة." : "Discover popular integrations. Copied configuration is disabled by default and does not install or link an account. Merge it into OpenChat configuration without replacing existing settings, then use Manage MCP tools to review, enable and sign in. Never send API keys in chat."}</p>
+        <details class="rounded-lg border border-v2-border-border-muted p-2"><summary class="cursor-pointer text-xs font-medium">{ar() ? "حالة الإضافات الفعلية" : "Live integration status"}</summary><button type="button" class={button} disabled={!!pending() || !props.directory()} onClick={() => void loadRuntime()}>{ar() ? "تحديث من المحرك" : "Refresh from engine"}</button><Show when={runtimeDirectory() && runtimeDirectory() === props.directory()}><For each={runtime()} fallback={<p class="text-xs">{ar() ? "لا توجد إضافات" : "No registered servers"}</p>}>{item => <p class="text-xs"><bdi>{item.name}</bdi> · {item.status}</p>}</For></Show></details>
         <details class="rounded-lg border border-v2-border-border-muted p-2">
           <summary class="cursor-pointer text-xs font-medium">{ar() ? "إدارة الإعدادات الدائمة" : "Manage saved registrations"}</summary>
           <div class="mt-2 flex flex-col gap-2">
@@ -210,6 +230,7 @@ export function OpenChatPluginDirectory(props: { directory: () => string | undef
           </div>
         </details>
         <input class="rounded-lg border border-v2-border-border-muted bg-v2-background-bg-base p-2 text-sm" aria-label={ar() ? "البحث في الإضافات" : "Search integrations"} value={query()} onInput={(event) => setQuery(event.currentTarget.value)} />
+        <select class="rounded-lg border border-v2-border-border-muted p-2 text-xs" value={category()} onChange={e => setCategory(e.currentTarget.value)}><option value="all">{ar() ? "كل الفئات" : "All categories"}</option><For each={[...new Set(integrations.map(item => item.category))]}>{item => <option value={item}>{item}</option>}</For></select>
         <For each={list()} fallback={<p class="text-xs">{ar() ? "لا توجد نتائج" : "No integrations found"}</p>}>{(item) => (
           <div class="flex flex-col gap-1 rounded-lg border border-v2-border-border-muted p-2">
             <span class="text-sm font-medium" dir="auto">{item.name}</span>

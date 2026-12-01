@@ -120,6 +120,19 @@ export function OpenChatArtifactStudio(props: { directory: () => string | undefi
     if (busy() || !validArtifactPath(name) || Object.hasOwn(draft().files, name) || Object.keys(draft().files).length >= 30) return
     setDraft(v => ({ ...v, files: { ...v.files, [name]: "" } })); setNewFile(""); setFile(name); setDirty(true)
   }
+  async function addTextFile(selected: File | undefined) {
+    if (!selected || busy() || !validArtifactPath(selected.name) || Object.hasOwn(draft().files, selected.name) || Object.keys(draft().files).length >= 30) return
+    const directory = props.directory(), snapshot = draft()
+    setBusy(true)
+    try {
+      if (selected.size > 800000) throw Error("Oversized file")
+      const content = new TextDecoder("utf-8", {fatal:true}).decode(await selected.arrayBuffer())
+      if (content.length > 200000 || content.includes("\u0000")) throw Error("Not supported text")
+      if (directory !== props.directory() || draft() !== snapshot) return
+      setDraft({...snapshot,files:{...snapshot.files,[selected.name]:content}}); setFile(selected.name); setDirty(true)
+    } catch { setStatus(ar() ? "الملف ليس نص UTF-8 صالحًا أو يتجاوز الحد" : "Invalid UTF-8 text or oversized file") }
+    finally { setBusy(false) }
+  }
   function downloadText(name: string, content: string, type: string) {
     const url = URL.createObjectURL(new Blob([content], { type }))
     try { const a = document.createElement("a"); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove() }
@@ -163,6 +176,7 @@ export function OpenChatArtifactStudio(props: { directory: () => string | undefi
       <For each={items().filter(i => (showRevisions() || !i.title.startsWith("Revision · ")) && i.title.toLowerCase().includes(search().trim().toLowerCase()))}>{item => <button type="button" class={button} disabled={dirty() || busy()} onClick={() => void load(item)}><bdi>{item.title}</bdi></button>}</For>
       <input disabled={busy()} class={field} maxLength={120} value={draft().title} onInput={e => { setDraft(v => ({ ...v, title: e.currentTarget.value })); setDirty(true) }} placeholder={ar() ? "العنوان" : "Title"} />
       <select class={field} value={file()} onChange={e => setFile(e.currentTarget.value)}><For each={Object.keys(draft().files)}>{name => <option value={name} selected={file() === name}>{name}</option>}</For></select>
+      <label class="text-xs">{ar() ? "إرفاق ملف نصي UTF-8 بالمشروع" : "Import UTF-8 text file into project"}<input class={field} type="file" disabled={busy()} onChange={e=>{ const file=e.currentTarget.files?.[0]; e.currentTarget.value=""; void addTextFile(file) }} /></label>
       <div class="flex gap-2"><input class={field} value={newFile()} onInput={e => setNewFile(e.currentTarget.value)} placeholder="file.md" /><button type="button" class={button} onClick={addFile}>{ar() ? "إضافة ملف" : "Add file"}</button></div>
       <div class="flex flex-wrap gap-2">
         <button type="button" class={button} disabled={busy() || file() === draft().entry} onClick={() => { setDraft(v => ({ ...v, entry: file() })); setDirty(true) }}>{ar() ? "تعيين الملف الرئيسي" : "Set entry file"}</button>

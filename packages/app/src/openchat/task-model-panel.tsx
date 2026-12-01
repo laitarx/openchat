@@ -61,6 +61,16 @@ export function OpenChatTaskModels(props: { composer: ComposerModel }) {
       <summary class="cursor-pointer text-xs font-medium">{copy().title}</summary>
       <section aria-label={copy().title} class="mt-2 flex flex-col gap-2">
         <p class="text-xs leading-5 text-v2-text-text-muted">{copy().help}</p>
+        <details class="rounded-lg border border-v2-border-border-muted p-2">
+          <summary class="cursor-pointer text-xs">{language.locale() === "ar" ? "خريطة النماذج لجميع المهام" : "All task model mappings"} · {presets.items.length}/{taskIDs.length}</summary>
+          <For each={taskIDs}>{id => {
+            const mapping = () => presets.items.find(item => item.task === id)
+            return <button type="button" class={button + " w-full text-start mt-1"} onClick={() => { setTask(id); setApplied(false) }}>
+              {copy().names[id]} · <bdi>{mapping() ? mapping()!.providerID + " / " + mapping()!.modelID : copy().none}</bdi>
+              <Show when={mapping() && !taskModelAvailable(mapping()!, models())}> · {copy().unavailable}</Show>
+            </button>
+          }}</For>
+        </details>
         <label class="flex flex-col gap-1 text-xs">
           {copy().task}
           <select class={field} value={task()} onChange={(event) => {
