@@ -65,11 +65,11 @@ export function OpenChatTaskModels(props: { composer: ComposerModel }) {
         <label class="flex flex-col gap-1 text-xs">
           {copy().model}
           <select class={field} dir="auto" value={selected()} disabled={!ready() || props.composer.model.loading} onChange={(event) => save(event.currentTarget.value)}>
-            <option value="">{copy().none}</option>
+            <option value="" selected={!selected()}>{copy().none}</option>
             <Show when={saved() && !available()}>
-              <option value={selected()} disabled>{saved()?.providerID} / {saved()?.modelID}</option>
+              <option value={selected()} selected disabled>{saved()?.providerID} / {saved()?.modelID}</option>
             </Show>
-            <For each={models()}>{(model) => <option value={taskModelKey({ providerID: model.provider.id, modelID: model.id })}>{model.provider.name} / {model.name}</option>}</For>
+            <For each={models()}>{(model) => <option selected={selected() === taskModelKey({ providerID: model.provider.id, modelID: model.id })} value={taskModelKey({ providerID: model.provider.id, modelID: model.id })}>{model.provider.name} / {model.name}</option>}</For>
           </select>
         </label>
         <Show when={saved() && !available()}><p role="status" class="text-xs">{copy().unavailable}</p></Show>
