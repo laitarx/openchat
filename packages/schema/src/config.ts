@@ -123,6 +123,10 @@ export class Info extends Schema.Class<Info>("Config.Info")({
 export const Patch = Schema.Struct({
   shell: Schema.optional(Schema.NullOr(Schema.String)),
   openchat_mcp_add: Schema.optional(Schema.Struct({ name: Schema.String, url: Schema.String })),
+  openchat_mcp_manage: Schema.optional(Schema.Struct({
+    name: Schema.String, url: Schema.String, path: Schema.String, disabled: Schema.Boolean,
+    action: Schema.Literals(["enable", "disable", "remove"]),
+  })),
 }).annotate({ identifier: "Config.Patch" })
 export interface Patch extends Schema.Schema.Type<typeof Patch> {}
 

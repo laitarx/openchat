@@ -14,6 +14,48 @@ export function OpenChatPluginDirectory(props: { directory: () => string | undef
   const [pending, setPending] = createSignal<string>()
   const [review, setReview] = createSignal<{ item: Integration; directory: string }>()
   const ar = () => language.locale() === "ar"
+  type Saved = { name: string; url: string; path: string; disabled: boolean }
+  const [saved, setSaved] = createSignal<Saved[]>([])
+  const [savedDirectory, setSavedDirectory] = createSignal<string>()
+  const [manageReview, setManageReview] = createSignal<{ item: Saved; action: "enable" | "disable" | "remove" }>()
+  async function loadSaved() {
+    const directory = props.directory()
+    if (!directory || pending()) return
+    setPending("saved-list")
+    setSaved([])
+    setSavedDirectory(undefined)
+    setManageReview(undefined)
+    try {
+      const entries = await sdk.api.config.get({ location: { directory } })
+      const result: Saved[] = []
+      for (const entry of entries) {
+        if (entry.type !== "document" || !entry.path) continue
+        for (const [name, config] of Object.entries(entry.info.mcp?.servers ?? {})) {
+          if (!/^openchat_[a-z][a-z0-9_]{0,79}$/.test(name) || config.type !== "remote" ||
+              typeof config.url !== "string" || typeof config.disabled !== "boolean" || config.protocol !== "auto") continue
+          result.push({ name, url: config.url, path: entry.path, disabled: config.disabled })
+        }
+      }
+      if (directory !== props.directory()) return
+      setSaved(result)
+      setSavedDirectory(directory)
+    } catch {
+      showToast({ variant: "error", title: ar() ? "تعذر قراءة الإعدادات" : "Could not read saved configuration" })
+    } finally { setPending(undefined) }
+  }
+  async function manageSaved() {
+    const target = manageReview()
+    if (!target || pending() || savedDirectory() !== props.directory()) return
+    setPending(target.item.name)
+    try {
+      await sdk.api.experimental.config.update({ openchat_mcp_manage: { ...target.item, action: target.action } })
+      setManageReview(undefined)
+      showToast({ title: ar() ? "حُفظ تغيير الإعداد؛ حدّث حالة الاتصال. لا يُلغى تفويض الحساب تلقائيًا." : "Configuration change saved; refresh connection status. Account authorization is not automatically revoked." })
+      props.onAdded()
+    } catch {
+      showToast({ variant: "error", title: ar() ? "تعذر التغيير؛ الإعداد ليس عامًا أو تغير منذ المراجعة" : "Change refused; configuration is not global or changed since review" })
+    } finally { setPending(undefined); await loadSaved() }
+  }
   const [query, setQuery] = createSignal("")
   const [customName, setCustomName] = createSignal("")
   const [customUrl, setCustomUrl] = createSignal("")
@@ -70,6 +112,34 @@ export function OpenChatPluginDirectory(props: { directory: () => string | undef
       <summary class="cursor-pointer text-sm font-medium">{ar() ? "دليل الإضافات" : "Plugin directory"}</summary>
       <div class="mt-3 flex flex-col gap-2">
         <p class="text-xs leading-5 text-v2-text-text-muted">{ar() ? "اكتشف إضافات معروفة. الإعداد المنسوخ معطّل افتراضيًا، ولا يثبت الإضافة أو يربط حسابك. ادمجه في إعدادات OpenChat دون حذف الإعدادات الحالية، ثم استخدم إدارة MCP للمراجعة والتفعيل وتسجيل الدخول. لا تُرسل مفاتيح API في المحادثة." : "Discover popular integrations. Copied configuration is disabled by default and does not install or link an account. Merge it into OpenChat configuration without replacing existing settings, then use Manage MCP tools to review, enable and sign in. Never send API keys in chat."}</p>
+        <details class="rounded-lg border border-v2-border-border-muted p-2">
+          <summary class="cursor-pointer text-xs font-medium">{ar() ? "إدارة الإعدادات الدائمة" : "Manage saved registrations"}</summary>
+          <div class="mt-2 flex flex-col gap-2">
+            <p class="text-xs">{ar() ? "تغيير الإعداد العام يؤثر في جميع مشاريع الخادم. الإعدادات الأخرى محمية. الحذف لا يلغي تفويض الحساب لدى المزود." : "Global changes affect every project on this server. Other configurations are protected. Removal does not revoke provider account authorization."}</p>
+            <button type="button" class={button} disabled={!props.directory() || !!pending()} onClick={() => void loadSaved()}>{ar() ? "تحميل الإعدادات المحفوظة" : "Load saved registrations"}</button>
+            <Show when={savedDirectory() && savedDirectory() === props.directory()}>
+              <For each={saved()} fallback={<p class="text-xs">{ar() ? "لا توجد تسجيلات مطابقة" : "No matching registrations"}</p>}>{(item) => (
+                <div class="flex flex-col gap-1 rounded-lg border border-v2-border-border-muted p-2 text-xs">
+                  <bdi>{item.name}</bdi><bdi class="break-all">{item.path}</bdi>
+                  <span>{item.disabled ? (ar() ? "معطّل في الإعداد" : "Disabled in config") : (ar() ? "مفعّل في الإعداد" : "Enabled in config")}</span>
+                  <div class="flex flex-wrap gap-2">
+                    <button type="button" class={button} disabled={!!pending()} onClick={() => setManageReview({ item, action: item.disabled ? "enable" : "disable" })}>{item.disabled ? (ar() ? "تفعيل دائم" : "Enable persistently") : (ar() ? "تعطيل دائم" : "Disable persistently")}</button>
+                    <button type="button" class={button} disabled={!!pending() || !item.disabled} onClick={() => setManageReview({ item, action: "remove" })}>{ar() ? "حذف الإعداد" : "Remove registration"}</button>
+                  </div>
+                </div>
+              )}</For>
+              <Show when={manageReview()}>{(target) => (
+                <section class="rounded-lg border border-v2-border-border-muted p-2 text-xs flex flex-col gap-2">
+                  <bdi>{target().item.name} — {target().action}</bdi>
+                  <bdi class="break-all">{target().item.url}</bdi>
+                  <p>{ar() ? "راجع التغيير الدائم لجميع المشاريع قبل التأكيد. قد يبدأ الاتصال عند التفعيل." : "Review the persistent change for all projects before confirming. Enabling may start a connection."}</p>
+                  <div class="flex gap-2"><button type="button" class={button} disabled={!!pending()} onClick={() => void manageSaved()}>{ar() ? "تأكيد التغيير الدائم" : "Confirm persistent change"}</button>
+                  <button type="button" class={button} disabled={!!pending()} onClick={() => setManageReview(undefined)}>{ar() ? "إلغاء" : "Cancel"}</button></div>
+                </section>
+              )}</Show>
+            </Show>
+          </div>
+        </details>
         <Show when={review()}>{(target) => (
           <section class="rounded-lg border border-v2-border-border-muted p-2 text-xs flex flex-col gap-2">
             <p>{ar() ? "مراجعة إضافة مؤقتة معطّلة. لا تُمنح صلاحيات أو يُربط حساب تلقائيًا. الإضافة المؤقتة قد تختفي بعد إعادة التشغيل. الحفظ الدائم يكتب إعداد الخادم لجميع مشاريعه، معطّلًا." : "Review disabled runtime addition. No permissions or account link are granted automatically. Temporary registration may disappear after restart. Global save writes the server's configuration for all its projects, still disabled."}</p>

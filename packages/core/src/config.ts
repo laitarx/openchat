@@ -556,6 +556,29 @@ export const layer = (options?: Options) =>
                   type: "remote", url, disabled: true, protocol: "auto",
                 }, options))
               }
+              if (patch.openchat_mcp_manage) {
+                if (patch.openchat_mcp_add || patch.shell !== undefined) throw new Error("Manage MCP separately")
+                const { name, url, path: expectedPath, disabled, action } = patch.openchat_mcp_manage
+                if (expectedPath !== filepath || !/^openchat_[a-z][a-z0-9_]{0,79}$/.test(name))
+                  throw new Error("Only the selected global OpenChat configuration can be managed")
+                const endpoint = new URL(url)
+                if (endpoint.protocol !== "https:" || endpoint.username || endpoint.password || endpoint.hash ||
+                    /[{}\s]/u.test(url) || url.length > 500 ||
+                    (endpoint.search && endpoint.href !== "https://mcp.supabase.com/mcp?read_only=true"))
+                  throw new Error("Invalid managed remote MCP endpoint")
+                const mcp = document.mcp
+                const servers = isRecord(mcp) ? mcp.servers : undefined
+                const entry = isRecord(servers) && Object.hasOwn(servers, name) ? servers[name] : undefined
+                if (!isRecord(entry) || !isDeepStrictEqual(entry, { type: "remote", url, disabled, protocol: "auto" }))
+                  throw new Error("MCP configuration changed or is not a simple OpenChat registration")
+                if (configs.some((item) => item.type === "document" && item.path !== filepath &&
+                    Object.hasOwn(item.info.mcp?.servers ?? {}, name)))
+                  throw new Error("MCP is also declared in another configuration")
+                if (action === "remove" && !disabled) throw new Error("Disable the saved registration before removing")
+                const key = ["mcp", "servers", name]
+                next = applyEdits(next, modify(next, action === "remove" ? key : [...key, "disabled"],
+                  action === "remove" ? undefined : action === "disable", options))
+              }
               return next
             },
             catch: (cause) => new FSUtil.FileSystemError({ method: "config.update", cause }),
