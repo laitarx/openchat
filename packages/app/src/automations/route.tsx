@@ -11,6 +11,34 @@ export function AutomationsScreen() {
   const dialog = useDialog()
   const language = controller.language
 
+  function exportStatus() {
+    const entries = controller.filtered()
+    if (!entries.length) return
+    const data = {
+      exportedAt: new Date().toISOString(),
+      automations: entries.map(({ row }) => ({
+        id: row.id,
+        name: row.name,
+        status: row.status,
+        trigger: row.trigger.type,
+        action: row.action.type,
+        nextDueAt: row.nextDueAt,
+        lastOutcome: row.lastOutcome,
+      })),
+    }
+    const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }))
+    const link = document.createElement("a")
+    link.href = url
+    link.download = "openchat-automation-status.json"
+    try {
+      document.body.append(link)
+      link.click()
+    } finally {
+      link.remove()
+      setTimeout(() => URL.revokeObjectURL(url), 0)
+    }
+  }
+
   function confirmDelete(entry: AutomationItem) {
     const name = entry.row.name
     void dialog.show(() => (
@@ -55,6 +83,9 @@ export function AutomationsScreen() {
         </h1>
 
         <div class="ms-auto flex items-center gap-2">
+          <Button type="button" size="small" disabled={!controller.filtered().length} onClick={exportStatus}>
+            {language.locale() === "ar" ? "تنزيل حالة المهام" : "Download status"}
+          </Button>
           <input
             type="search"
             value={controller.state.query}

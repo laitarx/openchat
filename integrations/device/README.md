@@ -15,3 +15,5 @@ Adjust coordinates for your screen. Merge the reviewed entry into OpenChat's sep
 No clipboard, arbitrary shell, hotkeys, secrets, background input, elevated windows, multi-monitor control or automated chains are supported. ASCII input follows the active keyboard layout and does not provide general Arabic typing yet. Test a harmless local editor before wider use. CI exercises validation, consent denial and changed-window logic with mocks; real screen/mouse/keyboard acceptance remains pending.
 
 Added bounded Unicode keyboard input (including Arabic) using Windows SendInput without the clipboard, and approved wheel scrolling. Both retain fresh local consent, region and foreground-window checks. No unattended control; actual Windows field acceptance remains pending.
+
+`device_status` reports whether the current bridge is paused or busy. Ask the assistant to call `device_pause` to cancel pending consent and block subsequent actions in that bridge process. Resume with `device_resume` and confirm it on the local desktop. Each action still needs fresh approval. Disconnect the MCP server through the tools panel to stop the bridge itself.

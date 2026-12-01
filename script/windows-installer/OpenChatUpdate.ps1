@@ -1,16 +1,17 @@
 <#
 .SYNOPSIS
-Check the fork's stable release feed and optionally stage a verified Windows installer.
+Check the fork's stable release feed, stage a verified installer, or apply a staged update.
 .DESCRIPTION
-No installation is launched by this script. A missing publisher pin, unsigned installer,
-mismatched digest, invalid signature or unexpected download destination fails closed.
-This is a release-channel prerequisite, not an enabled automatic updater.
+Installation requires an explicit -Apply and a fresh trust check against the current stable
+release. A missing publisher pin, unsigned installer, mismatched digest, invalid signature
+or unexpected download destination fails closed.
 #>
-[CmdletBinding()]
+[CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
 param(
     [string]$CurrentVersion,
     [string]$TrustedPublisherSha256,
-    [string]$StageDirectory
+    [string]$StageDirectory,
+    [switch]$Apply
 )
 
 function ConvertTo-OpenChatVersion([string]$Value) {
@@ -136,9 +137,46 @@ function Save-OpenChatInstaller($Candidate, [string]$Directory, [string]$Publish
     }
 }
 
+function Invoke-OpenChatStagedUpdate($Candidate, [string]$Directory, [string]$PublisherSha256) {
+    $folder = Get-Item -LiteralPath $Directory -ErrorAction Stop
+    if (!$folder.PSIsContainer -or $folder.FullName.StartsWith('\\') -or
+        ($folder.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        throw "Choose an ordinary local staging directory."
+    }
+    $file = Get-Item -LiteralPath (Join-Path $folder.FullName $Candidate.Name) -ErrorAction Stop
+    if ($file.PSIsContainer -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+        $file.Length -ne $Candidate.Size) {
+        throw "The staged installer is not the expected file."
+    }
+
+    $mutex = [Threading.Mutex]::new($false, 'Local\OpenChatStableUpdate')
+    $acquired = $false
+    try {
+        try { $acquired = $mutex.WaitOne(0) }
+        catch [Threading.AbandonedMutexException] { $acquired = $true }
+        if (!$acquired) { throw "An OpenChat update is already running." }
+        if (Get-Process -Name 'OpenChat', 'openchat-engine' -ErrorAction SilentlyContinue) {
+            throw "Close OpenChat before starting the installer."
+        }
+        $readLock = [IO.File]::Open($file.FullName, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)
+        try {
+            if ($readLock.Length -ne $Candidate.Size) { throw "Staged installer length changed." }
+            Confirm-OpenChatInstaller $file.FullName $Candidate.Sha256 $PublisherSha256
+            $process = Start-Process -FilePath $file.FullName -WorkingDirectory $folder.FullName -PassThru -Wait
+            try {
+                if ($process.ExitCode -ne 0) { throw "OpenChat installer returned exit code $($process.ExitCode)." }
+            } finally { $process.Dispose() }
+        } finally { $readLock.Dispose() }
+    } finally {
+        if ($acquired) { $mutex.ReleaseMutex() }
+        $mutex.Dispose()
+    }
+}
+
 if ($MyInvocation.InvocationName -ne '.') {
     $ErrorActionPreference = 'Stop'
     if (!$CurrentVersion) { throw "Specify the installed OpenChat version with -CurrentVersion." }
+    if ($Apply -and !$StageDirectory) { throw "Specify the existing installer directory with -StageDirectory." }
     $null = ConvertTo-OpenChatVersion $CurrentVersion
     $release = Invoke-RestMethod -Uri 'https://api.github.com/repos/laitarx/openchat/releases/latest' -Headers @{
         Accept = 'application/vnd.github+json'
@@ -148,5 +186,13 @@ if ($MyInvocation.InvocationName -ne '.') {
     $candidate = Get-OpenChatUpdateCandidate $release $CurrentVersion
     if (!$candidate) { Write-Output "No newer stable OpenChat release."; exit 0 }
     if (!$StageDirectory) { $candidate; exit 0 }
-    Save-OpenChatInstaller $candidate $StageDirectory $TrustedPublisherSha256
+    if ($Apply) {
+        if ($PSCmdlet.ShouldProcess($candidate.Name, "Verify and apply signed OpenChat update")) {
+            Invoke-OpenChatStagedUpdate $candidate $StageDirectory $TrustedPublisherSha256
+        }
+        exit 0
+    }
+    if ($PSCmdlet.ShouldProcess($StageDirectory, "Stage signed OpenChat installer")) {
+        Save-OpenChatInstaller $candidate $StageDirectory $TrustedPublisherSha256
+    }
 }

@@ -15,6 +15,7 @@ import zipfile
 from mcp.server.fastmcp import FastMCP
 from mcp.types import EmbeddedResource, BlobResourceContents
 from urllib.parse import quote
+from typing_extensions import TypedDict
 
 mcp = FastMCP("OpenChat Documents")
 ROOT = Path(os.environ.get("OPENCHAT_DOCUMENT_ROOT", "openchat-documents")).expanduser().resolve()
@@ -281,90 +282,230 @@ def create_presentation(name: str, title: str, slides: list[dict[str, str]],
     return write_new(name, buffer.getvalue(), confirmed)
 
 
-@mcp.tool()
-def edit_docx_run(source: str, output: str, paragraph: int, run: int, expected: str,
-                  replacement: str, confirmed: bool = False) -> dict:
-    """Edit one existing Word text run by zero-based paragraph/run index into a new DOCX, preserving its run formatting."""
+class WordChange(TypedDict):
+    paragraph: int
+    run: int
+    expected: str
+    replacement: str
+
+
+class SlideChange(WordChange):
+    slide: int
+    shape: int
+
+
+CellValue = str | int | float | bool | None
+
+
+class CellChange(TypedDict):
+    sheet: str
+    cell: str
+    expected: CellValue
+    replacement: CellValue
+
+
+def edit_paths(source: str, output: str, extension: str, count: int, confirmed: bool) -> Path:
     if not confirmed:
-        raise ValueError("Ask the user to approve the exact change and new output first")
-    src = file_path(source, allowed={".docx"})
-    file_path(output, output=True, allowed={".docx"})
-    if len(expected) > 10000 or len(replacement) > 10000 or paragraph < 0 or run < 0:
-        raise ValueError("Invalid edit")
+        raise ValueError("Ask the user to approve the exact changes and new output first")
+    if not 1 <= count <= 50:
+        raise ValueError("Choose between one and 50 changes")
+    src = file_path(source, allowed={extension})
+    file_path(output, output=True, allowed={extension})
     safe_office(src)
-    from docx import Document
-    doc = Document(src)
-    if paragraph >= len(doc.paragraphs) or run >= len(doc.paragraphs[paragraph].runs):
-        raise ValueError("Unknown paragraph or run")
-    target = doc.paragraphs[paragraph].runs[run]
-    # Reject runs containing drawings, fields or other non-text XML.
-    if any(child.tag.rsplit("}", 1)[-1] not in {"rPr", "t"} for child in target._r):
+    return src
+
+
+def check_run(paragraph, run: int, expected: str, replacement: str, *, word: bool = False):
+    if run < 0 or run >= len(paragraph.runs) or max(len(expected), len(replacement)) > 10000:
+        raise ValueError("Invalid run edit")
+    target = paragraph.runs[run]
+    if word and any(child.tag.rsplit("}", 1)[-1] not in {"rPr", "t"} for child in target._r):
         raise ValueError("Only plain text runs can be edited safely")
     if target.text != expected:
         raise ValueError("Original text differs; inspect again")
-    target.text = replacement
+    return target
+
+
+def save_office_copy(document, output: str, confirmed: bool) -> dict:
     buffer = io.BytesIO()
-    doc.save(buffer)
+    document.save(buffer)
     return write_new(output, buffer.getvalue(), confirmed)
 
 
 @mcp.tool()
-def edit_xlsx_cell(source: str, output: str, sheet: str, cell: str,
-                   expected: str | int | float | bool | None,
-                   replacement: str | int | float | bool | None, confirmed: bool = False) -> dict:
-    """Edit one existing Excel cell into a new XLSX, preserving workbook structure where supported. No new formulas."""
-    if not confirmed:
-        raise ValueError("Ask the user to approve the exact change and new output first")
-    src = file_path(source, allowed={".xlsx"})
-    file_path(output, output=True, allowed={".xlsx"})
-    if not re.fullmatch(r"[A-Z]{1,3}[1-9][0-9]{0,6}", cell):
-        raise ValueError("Choose a single A1-style cell")
-    from openpyxl import load_workbook
-    from openpyxl.utils.cell import coordinate_to_tuple
-    row, col = coordinate_to_tuple(cell)
-    if row > MAX_ROWS or col > MAX_COLS:
-        raise ValueError("Cell outside supported edit bounds")
+def inspect_office_runs(name: str, index: int, offset: int = 0, limit: int = 15) -> dict:
+    """Inspect indexed Word paragraph or PowerPoint slide text runs before proposing an edit. Indices are zero-based."""
+    if index < 0 or not 0 <= offset <= 10000 or not 1 <= limit <= 25:
+        raise ValueError("Invalid index or page size")
+    src = file_path(name, allowed={".docx", ".pptx"})
     safe_office(src)
-    book = load_workbook(src, keep_links=False)
+    if src.suffix.lower() == ".docx":
+        from docx import Document
+        document = Document(src)
+        if index >= len(document.paragraphs):
+            raise ValueError("Unknown Word paragraph")
+        runs = (
+            ({"paragraph": index, "run": run}, target, all(child.tag.rsplit("}", 1)[-1] in {"rPr", "t"} for child in target._r))
+            for run, target in enumerate(document.paragraphs[index].runs)
+        )
+    else:
+        from pptx import Presentation
+        deck = Presentation(src)
+        if index >= len(deck.slides):
+            raise ValueError("Unknown PowerPoint slide")
+        runs = (
+            ({"slide": index, "shape": shape, "paragraph": paragraph, "run": run}, target, True)
+            for shape, item in enumerate(deck.slides[index].shapes) if item.has_text_frame
+            for paragraph, block in enumerate(item.text_frame.paragraphs)
+            for run, target in enumerate(block.runs)
+        )
+    results = []
+    budget = 24000
+    for position, (location, target, editable) in enumerate(runs):
+        if position < offset:
+            continue
+        if len(results) >= limit or budget <= 0:
+            return {"file": name, "runs": results, "next_offset": position}
+        text = target.text
+        visible = text[:min(10000, budget)]
+        budget -= len(visible)
+        results.append({**location, "text": visible, "editable": editable and len(visible) == len(text)})
+    return {"file": name, "runs": results, "next_offset": None}
+
+
+@mcp.tool()
+def inspect_xlsx_cells(name: str, sheet: str | None = None, row: int = 1, column: int = 1,
+                       rows: int = 10, columns: int = 5) -> dict:
+    """List workbook sheets, or read a bounded rectangle with A1 addresses and editable scalar values."""
+    if not (1 <= rows <= 25 and 1 <= columns <= 10 and 1 <= row <= MAX_ROWS - rows + 1 and
+            1 <= column <= MAX_COLS - columns + 1):
+        raise ValueError("Cell rectangle outside supported bounds")
+    src = file_path(name, allowed={".xlsx"})
+    safe_office(src)
+    from openpyxl import load_workbook
+    from openpyxl.utils.cell import get_column_letter
+    book = load_workbook(src, read_only=True, keep_links=False)
     try:
+        if sheet is None:
+            return {"file": name, "sheets": book.sheetnames[:200]}
         if sheet not in book.sheetnames:
             raise ValueError("Unknown sheet")
-        target = book[sheet][cell]
-        if target.data_type == "f" or target.value != expected:
-            raise ValueError("Original value differs or is a formula")
-        target.value = spreadsheet_value(replacement)
-        buffer = io.BytesIO()
-        book.save(buffer)
-        return write_new(output, buffer.getvalue(), confirmed)
+        cells = []
+        budget = 24000
+        contents = book[sheet].iter_rows(min_row=row, max_row=row + rows - 1, min_col=column, max_col=column + columns - 1)
+        for row_number, values in enumerate(contents, row):
+            for column_number, cell in enumerate(values, column):
+                value = cell.value
+                text = value if isinstance(value, (str, int, float, bool)) or value is None else str(value)
+                editable = cell.data_type != "f" and (isinstance(value, (str, int, float, bool)) or value is None)
+                if isinstance(text, str):
+                    visible = text[:min(10000, budget)]
+                    budget -= len(visible)
+                    editable = editable and len(visible) == len(text)
+                    text = visible
+                cells.append({"cell": f"{get_column_letter(column_number)}{row_number}", "value": text, "editable": editable})
+        return {"file": name, "sheet": sheet, "cells": cells}
     finally:
         book.close()
+
+
+def apply_word_changes(source: str, output: str, changes: list[WordChange], confirmed: bool) -> dict:
+    src = edit_paths(source, output, ".docx", len(changes), confirmed)
+    from docx import Document
+    document = Document(src)
+    seen = set()
+    for change in changes:
+        paragraph, run = change["paragraph"], change["run"]
+        if not 0 <= paragraph < len(document.paragraphs) or (paragraph, run) in seen:
+            raise ValueError("Unknown or repeated Word paragraph/run")
+        seen.add((paragraph, run))
+        target = check_run(document.paragraphs[paragraph], run, change["expected"], change["replacement"], word=True)
+        target.text = change["replacement"]
+    return save_office_copy(document, output, confirmed)
+
+
+def apply_cell_changes(source: str, output: str, changes: list[CellChange], confirmed: bool) -> dict:
+    src = edit_paths(source, output, ".xlsx", len(changes), confirmed)
+    from openpyxl import load_workbook
+    from openpyxl.utils.cell import coordinate_to_tuple
+    book = load_workbook(src, keep_links=False)
+    try:
+        seen = set()
+        for change in changes:
+            sheet, cell = change["sheet"], change["cell"]
+            if sheet not in book.sheetnames or not re.fullmatch(r"[A-Z]{1,3}[1-9][0-9]{0,6}", cell):
+                raise ValueError("Choose an existing sheet and a single A1-style cell")
+            row, col = coordinate_to_tuple(cell)
+            if row > MAX_ROWS or col > MAX_COLS or (sheet, cell) in seen:
+                raise ValueError("Cell outside supported edit bounds or repeated")
+            seen.add((sheet, cell))
+            target = book[sheet][cell]
+            expected = change["expected"]
+            if target.data_type == "f" or isinstance(target.value, bool) != isinstance(expected, bool) or target.value != expected:
+                raise ValueError("Original value differs or is a formula")
+            target.value = spreadsheet_value(change["replacement"])
+        return save_office_copy(book, output, confirmed)
+    finally:
+        book.close()
+
+
+def apply_slide_changes(source: str, output: str, changes: list[SlideChange], confirmed: bool) -> dict:
+    src = edit_paths(source, output, ".pptx", len(changes), confirmed)
+    from pptx import Presentation
+    deck = Presentation(src)
+    seen = set()
+    for change in changes:
+        slide, shape, paragraph, run = (change[key] for key in ("slide", "shape", "paragraph", "run"))
+        key = (slide, shape, paragraph, run)
+        if key in seen or not 0 <= slide < len(deck.slides) or not 0 <= shape < len(deck.slides[slide].shapes):
+            raise ValueError("Unknown or repeated slide/shape/run")
+        seen.add(key)
+        target_shape = deck.slides[slide].shapes[shape]
+        if not target_shape.has_text_frame or not 0 <= paragraph < len(target_shape.text_frame.paragraphs):
+            raise ValueError("Unknown slide paragraph")
+        target = check_run(target_shape.text_frame.paragraphs[paragraph], run, change["expected"], change["replacement"])
+        target.text = change["replacement"]
+    return save_office_copy(deck, output, confirmed)
+
+
+@mcp.tool()
+def edit_docx_run(source: str, output: str, paragraph: int, run: int, expected: str,
+                  replacement: str, confirmed: bool = False) -> dict:
+    """Edit one existing Word text run by zero-based paragraph/run index into a new DOCX."""
+    return apply_word_changes(source, output, [WordChange(paragraph=paragraph, run=run, expected=expected, replacement=replacement)], confirmed)
+
+
+@mcp.tool()
+def edit_xlsx_cell(source: str, output: str, sheet: str, cell: str,
+                   expected: CellValue, replacement: CellValue, confirmed: bool = False) -> dict:
+    """Edit one existing Excel cell into a new XLSX. Only plain values are editable."""
+    return apply_cell_changes(source, output, [CellChange(sheet=sheet, cell=cell, expected=expected, replacement=replacement)], confirmed)
 
 
 @mcp.tool()
 def edit_pptx_run(source: str, output: str, slide: int, shape: int, paragraph: int, run: int,
                   expected: str, replacement: str, confirmed: bool = False) -> dict:
-    """Edit a single existing PowerPoint text run into a new PPTX. Indices are zero-based; layout is otherwise retained where supported."""
-    if not confirmed:
-        raise ValueError("Ask the user to approve the exact change and new output first")
-    src = file_path(source, allowed={".pptx"})
-    file_path(output, output=True, allowed={".pptx"})
-    if min(slide, shape, paragraph, run) < 0 or len(expected) > 10000 or len(replacement) > 10000:
-        raise ValueError("Invalid edit")
-    safe_office(src)
-    from pptx import Presentation
-    deck = Presentation(src)
-    if slide >= len(deck.slides) or shape >= len(deck.slides[slide].shapes):
-        raise ValueError("Unknown slide or shape")
-    target_shape = deck.slides[slide].shapes[shape]
-    if not target_shape.has_text_frame or paragraph >= len(target_shape.text_frame.paragraphs):
-        raise ValueError("Unknown text paragraph")
-    p = target_shape.text_frame.paragraphs[paragraph]
-    if run >= len(p.runs) or p.runs[run].text != expected:
-        raise ValueError("Original text differs; inspect again")
-    p.runs[run].text = replacement
-    buffer = io.BytesIO()
-    deck.save(buffer)
-    return write_new(output, buffer.getvalue(), confirmed)
+    """Edit one existing PowerPoint text run into a new PPTX. Indices are zero-based."""
+    change = SlideChange(slide=slide, shape=shape, paragraph=paragraph, run=run, expected=expected, replacement=replacement)
+    return apply_slide_changes(source, output, [change], confirmed)
+
+
+@mcp.tool()
+def edit_docx_runs(source: str, output: str, changes: list[WordChange], confirmed: bool = False) -> dict:
+    """Apply up to 50 reviewed Word run edits to one new DOCX. Indices are zero-based. Every expected value must match."""
+    return apply_word_changes(source, output, changes, confirmed)
+
+
+@mcp.tool()
+def edit_xlsx_cells(source: str, output: str, changes: list[CellChange], confirmed: bool = False) -> dict:
+    """Apply up to 50 reviewed Excel cell edits to one new XLSX. Every expected value must match. Formulas cannot be edited."""
+    return apply_cell_changes(source, output, changes, confirmed)
+
+
+@mcp.tool()
+def edit_pptx_runs(source: str, output: str, changes: list[SlideChange], confirmed: bool = False) -> dict:
+    """Apply up to 50 reviewed PowerPoint run edits to one new PPTX. Indices are zero-based. Every expected value must match."""
+    return apply_slide_changes(source, output, changes, confirmed)
 
 
 @mcp.tool()

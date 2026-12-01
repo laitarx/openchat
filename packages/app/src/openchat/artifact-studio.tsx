@@ -1,7 +1,8 @@
 import { createEffect, createSignal, For, Show } from "solid-js"
 import { useServerSDK } from "@/runtime/server/client"
 import { useLanguage } from "@/runtime/i18n/language"
-import { OpenChatOfficeGrid } from "./office-grid"
+import { OpenChatOfficeGrid, parseGrid, writeGrid } from "./office-grid"
+import { OpenChatDesignStudio } from "./design-studio"
 import { decodeArtifactPackage, encodeArtifactPackage, MAX_ARTIFACT_PACKAGE, validArtifactPath } from "./artifact-package"
 
 const button = "rounded-lg border border-v2-border-border-muted px-3 py-2 text-xs disabled:opacity-50"
@@ -41,19 +42,6 @@ export function OpenChatArtifactStudio(props: { directory: () => string | undefi
       setStatus(ar() ? "حُفظ تفعيل Artifacts؛ حدّث المكتبة بعد تطبيق إعداد الخادم" : "Artifacts setting saved; refresh the library after configuration reload")
     } catch { setStatus(ar() ? "تعذر تفعيل Artifacts" : "Could not enable artifacts") }
     finally { setBusy(false) }
-  }
-  const [designTitle, setDesignTitle] = createSignal("Design")
-  const [designBG, setDesignBG] = createSignal("#EDE6FF")
-  const [designFG, setDesignFG] = createSignal("#4B1D99")
-  const [designX, setDesignX] = createSignal(400)
-  const [designY, setDesignY] = createSignal(225)
-  const [designSize, setDesignSize] = createSignal(48)
-  const xml = (s: string) => s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;")
-  function applyDesign() {
-    if (busy() || file() !== "design.svg") return
-    const text = '<svg xmlns="http://www.w3.org/2000/svg" width="800" height="450" viewBox="0 0 800 450"><rect width="800" height="450" fill="' + designBG() + '"/><text x="' + designX() + '" y="' + designY() + '" text-anchor="middle" font-size="' + designSize() + '" fill="' + designFG() + '">' + xml(designTitle()) + '</text></svg>'
-    setDraft(v => ({ ...v, files: { ...v.files, "design.svg": text } }))
-    setDirty(true)
   }
   createEffect(() => { props.directory(); setItems([]); setDraft(initial()); setFile("README.md"); setDirty(false); setConfirm(undefined); setRemoveFile(undefined); setImportReview(undefined) })
   async function refresh() {
@@ -155,11 +143,22 @@ export function OpenChatArtifactStudio(props: { directory: () => string | undefi
     } catch { setStatus(ar() ? "تعذر استيراد الحزمة" : "Invalid or oversized artifact package") }
     finally { setBusy(false) }
   }
+  function updateContent(text: string) {
+    const name = file()
+    if (busy() || text.length > 200000 || !Object.hasOwn(draft().files, name)) return
+    setDraft(value => ({ ...value, files: { ...value.files, [name]: text } }))
+    setDirty(true)
+  }
   function download() {
     const name = file().split("/").at(-1) ?? "artifact.txt"
-    const url = URL.createObjectURL(new Blob([draft().files[file()] ?? ""], { type: "application/octet-stream" }))
-    try { const a = document.createElement("a"); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove() }
-    finally { URL.revokeObjectURL(url) }
+    const content = draft().files[file()] ?? ""
+    if (name.toLowerCase().endsWith(".csv")) {
+      const data = parseGrid(content)
+      if (data) downloadText(name, writeGrid(data), "text/csv;charset=utf-8")
+      else downloadText(name + ".txt", content, "text/plain;charset=utf-8")
+      return
+    }
+    downloadText(name, content, "application/octet-stream")
   }
   return <details class="rounded-lg border border-v2-border-border-muted p-3">
     <summary class="cursor-pointer text-sm font-medium">Artifacts · Design · Office</summary>
@@ -183,17 +182,10 @@ export function OpenChatArtifactStudio(props: { directory: () => string | undefi
         <button type="button" class={button} disabled={busy() || file() === draft().entry} onClick={() => setRemoveFile(file())}>{ar() ? "حذف الملف من المسودة" : "Remove file from draft"}</button>
         <Show when={removeFile()}>{name => <><button type="button" class={button} disabled={busy()} onClick={() => { if (name() !== draft().entry) { const files = { ...draft().files }; delete files[name()]; setDraft(v => ({ ...v, files })); setFile(draft().entry); setDirty(true) } setRemoveFile(undefined) }}>{ar() ? "تأكيد الحذف" : "Confirm removal"} · {name()}</button><button type="button" class={button} onClick={() => setRemoveFile(undefined)}>{ar() ? "إلغاء" : "Cancel"}</button></>}</Show>
       </div>
-      <OpenChatOfficeGrid filename={file()} content={draft().files[file()] ?? ""} disabled={busy()} onChange={text => { setDraft(v => ({ ...v, files: { ...v.files, [file()]: text } })); setDirty(true) }} />
-      <Show when={file() === "design.svg"}><div class="rounded-lg border border-v2-border-border-muted p-2 flex flex-col gap-2">
-        <p class="text-xs">{ar() ? "تصميم بطاقة SVG — عدّل النص والألوان ثم طبّق" : "SVG card designer — edit text and colors, then apply"}</p>
-        <svg viewBox="0 0 800 450" class="w-full rounded"><rect width="800" height="450" fill={designBG()} /><text x={designX()} y={designY()} text-anchor="middle" font-size={designSize()} fill={designFG()}>{designTitle()}</text></svg>
-        <input class={field} maxLength={80} value={designTitle()} onInput={e => setDesignTitle(e.currentTarget.value)} />
-        <div class="flex gap-3"><label class="text-xs">{ar() ? "الخلفية" : "Background"} <input type="color" value={designBG()} onInput={e => setDesignBG(e.currentTarget.value)} /></label><label class="text-xs">{ar() ? "النص" : "Text"} <input type="color" value={designFG()} onInput={e => setDesignFG(e.currentTarget.value)} /></label></div>
-        <label class="text-xs">X <input type="range" min="0" max="800" value={designX()} onInput={e => setDesignX(Number(e.currentTarget.value))} /></label>
-        <label class="text-xs">Y <input type="range" min="0" max="450" value={designY()} onInput={e => setDesignY(Number(e.currentTarget.value))} /></label>
-        <label class="text-xs">{ar() ? "حجم الخط" : "Font size"} <input type="range" min="12" max="100" value={designSize()} onInput={e => setDesignSize(Number(e.currentTarget.value))} /></label>
-        <button type="button" class={button} disabled={busy()} onClick={applyDesign}>{ar() ? "تطبيق على ملف SVG" : "Apply to SVG file"}</button>
-      </div></Show>
+      <OpenChatOfficeGrid filename={file()} content={draft().files[file()] ?? ""} disabled={busy()} onChange={updateContent} />
+      <Show when={file().toLowerCase().endsWith(".svg")}>
+        <OpenChatDesignStudio content={draft().files[file()] ?? ""} disabled={busy()} onChange={updateContent} />
+      </Show>
       <textarea disabled={busy()} class={field + " font-mono min-h-40"} dir="auto" maxLength={200000} value={draft().files[file()] ?? ""} onInput={e => { const text = e.currentTarget.value; setDraft(v => ({ ...v, files: { ...v.files, [file()]: text } })); setDirty(true) }} />
       <details><summary class="cursor-pointer text-xs">{ar() ? "معاينة نصية آمنة" : "Safe text preview"}</summary><pre class="max-h-64 overflow-auto whitespace-pre-wrap break-words text-xs">{draft().files[file()]}</pre></details>
       <div class="flex flex-wrap gap-2"><button type="button" class={button} disabled={busy() || !draft().title.trim() || !props.directory()} onClick={() => setConfirm("save")}>{ar() ? "حفظ" : "Save"}</button><button type="button" class={button} disabled={busy() || !draft().title.trim() || !props.directory()} onClick={() => setConfirm("revision")}>{ar() ? "حفظ إصدار مستقل" : "Save separate revision"}</button><button type="button" class={button} disabled={busy() || !draft().title.trim() || !props.directory()} onClick={() => setConfirm("copy")}>{ar() ? "حفظ نسخة جديدة" : "Save as new copy"}</button><button type="button" class={button} onClick={download}>{ar() ? "تنزيل الملف" : "Download file"}</button><button type="button" class={button} disabled={busy() || !draft().id} onClick={() => setConfirm("delete")}>{ar() ? "حذف" : "Delete"}</button><button type="button" class={button} disabled={busy()} onClick={() => setConfirm("reset")}>{ar() ? "مسودة جديدة" : "New draft"}</button></div>

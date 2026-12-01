@@ -6,6 +6,10 @@ Install for the current Windows user and open OpenChat Preview from Start.
 Keep its console open and visit the printed loopback address in your browser.
 Sign in with username opencode and the session password shown in the console.
 Press Ctrl+C to stop the server before installing another build or uninstalling.
+The optional startup task opens the visible OpenChat console at Windows sign-in
+for the current account, so its scheduler can run while the console is open.
+Clear the task in Setup or disable OpenChatPreview in Windows Startup Apps to
+turn it off.
 
 OpenChat uses the same OpenChatData folder under your profile as the portable build.
 With OpenChat stopped, copy the entire OpenChatData folder to back it up. To restore,
@@ -20,11 +24,12 @@ The packaged OpenChatUpdate.ps1 can check the public fork stable release feed:
   powershell -File OpenChatUpdate.ps1 -CurrentVersion 0.10.0
 For a future signed release, -StageDirectory and -TrustedPublisherSha256 stage an
 installer only after checking size, SHA256, Windows Authenticode trust and the
-independently supplied publisher certificate SHA256 pin. This script does not
-execute the installer. Obtain the pin through a trusted publisher channel; never
-use a pin supplied by the downloaded release itself. Reverify the file before
-installing it. Preview artifacts are not stable releases and cannot be staged by
-this signed-update route. No publisher certificate is currently configured.
+independently supplied publisher certificate SHA256 pin. Obtain the pin through
+a trusted publisher channel. To install a staged stable update, close OpenChat
+and invoke the same command with -Apply. The script checks the latest stable
+release again, verifies the staged installer under a read lock, requests
+confirmation, and waits for the installer result. The signed-update route
+requires a stable signed release and a configured publisher certificate pin.
 The engine also includes the upstream CLI. Do not use its upstream upgrade commands.
 This development preview is unsigned and has no publication or release approval.
 Optional integrations still require their own runtimes and permissions.

@@ -27,6 +27,9 @@ WizardStyle=modern
 Compression=lzma2/fast
 SolidCompression=yes
 
+[Tasks]
+Name: openchatstartup; Description: "Start OpenChat when I sign in to Windows"; Flags: unchecked
+
 [Files]
 Source: "{#PayloadDir}\OpenChat.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#PayloadDir}\openchat-engine.exe"; DestDir: "{app}"; Flags: ignoreversion
@@ -36,3 +39,7 @@ Source: "OpenChatUpdate.ps1"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{group}\OpenChat Preview"; Filename: "{app}\OpenChat.exe"
+
+[Registry]
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "OpenChatPreview"; ValueData: """{app}\OpenChat.exe"""; Flags: uninsdeletevalue; Tasks: openchatstartup
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "OpenChatPreview"; Flags: deletevalue; Tasks: not openchatstartup

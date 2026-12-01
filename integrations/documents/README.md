@@ -17,3 +17,5 @@ Document attachment: set the document MCP entry's `codemode` to `false` and reta
 
 ### Existing-file edits
 The opt-in tools edit_docx_run, edit_xlsx_cell and edit_pptx_run require an expected original value, specific index or address, confirmation, and a new output filename. They never overwrite originals or add formulas. Office parsers may not preserve every unsupported element; inspect resulting files before relying on layout fidelity. These are limited structured edits, not full visual Office editors.
+Use `inspect_office_runs` for indexed Word and PowerPoint text runs, or `inspect_xlsx_cells` for workbook sheets and cell addresses. Send the reviewed expected values and replacements to `edit_docx_runs`, `edit_pptx_runs`, or `edit_xlsx_cells` with approval. Each operation accepts up to 50 changes and publishes one new file after its selectors and expected values match. Existing files and spreadsheet formulas are preserved.
+

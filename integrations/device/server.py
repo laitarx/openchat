@@ -12,6 +12,9 @@ from mcp.server.fastmcp import FastMCP, Image
 
 mcp = FastMCP("OpenChat device")
 LOCK = asyncio.Lock()
+PAUSED = False
+PAUSE_TICKET = object()
+PENDING_APPROVAL: asyncio.Task | None = None
 KEYS = frozenset(("enter", "tab", "esc", "left", "right", "up", "down", "home", "end",
                   "pageup", "pagedown", "backspace", "space"))
 
@@ -110,6 +113,61 @@ def explicit(confirmed):
         raise PermissionError("Ask the user to approve this individual operation first")
 
 
+async def device_approval(message: str):
+    global PENDING_APPROVAL
+    if PAUSED:
+        raise PermissionError("Device controls are paused")
+    task = asyncio.create_task(local_approval(message))
+    PENDING_APPROVAL = task
+    try:
+        await task
+    finally:
+        PENDING_APPROVAL = None
+    if PAUSED:
+        raise PermissionError("Device controls were paused")
+
+
+@mcp.tool()
+async def device_status() -> dict:
+    """Read the bridge status without capturing the screen or sending input."""
+    return {"paused": PAUSED, "action_in_progress": LOCK.locked()}
+
+
+@mcp.tool()
+async def device_pause() -> dict:
+    """Stop accepting device actions and cancel any pending consent dialog."""
+    global PAUSED, PAUSE_TICKET
+    PAUSED = True
+    PAUSE_TICKET = object()
+    if PENDING_APPROVAL is not None:
+        PENDING_APPROVAL.cancel()
+    return {"paused": PAUSED, "action_in_progress": LOCK.locked()}
+
+
+@mcp.tool()
+async def device_resume(confirmed: bool = False) -> dict:
+    """Resume this bridge only after fresh approval on the local Windows desktop."""
+    global PAUSED, PENDING_APPROVAL
+    explicit(confirmed)
+    if LOCK.locked():
+        raise RuntimeError("Wait for the previous device action to finish")
+    async with LOCK:
+        if not PAUSED:
+            return {"paused": False}
+        ticket = PAUSE_TICKET
+        task = asyncio.create_task(local_approval("Resume OpenChat device controls? Individual actions still require approval."))
+        PENDING_APPROVAL = task
+        try:
+            await task
+        finally:
+            PENDING_APPROVAL = None
+        # A pause may have arrived after the dialog completed and before this task resumed.
+        if ticket is not PAUSE_TICKET:
+            raise PermissionError("Resume cancelled")
+        PAUSED = False
+    return {"paused": False}
+
+
 @mcp.tool()
 def device_scope() -> dict:
     """Describe the configured primary-monitor region. Does not capture a screen or control it."""
@@ -123,13 +181,17 @@ def device_scope() -> dict:
 async def device_screenshot(confirmed: bool = False) -> Image:
     """Capture only the configured region after a local Windows consent dialog. The image may be sent to the selected model."""
     explicit(confirmed)
+    if PAUSED:
+        raise PermissionError("Device controls are paused")
     if LOCK.locked():
         raise RuntimeError("A device action is already in progress")
     async with LOCK:
         gui = backend()
         region = region_for(gui)
-        await local_approval(f"Share a screenshot of primary monitor region {region} with the selected AI model?\nHide private data first.\nCancel if unsure.")
+        await device_approval(f"Share a screenshot of primary monitor region {region} with the selected AI model?\nHide private data first.\nCancel if unsure.")
         await asyncio.sleep(0.2)
+        if PAUSED:
+            raise PermissionError("Device controls are paused")
         if region_for(gui) != region:
             raise RuntimeError("Display configuration changed")
         gui.failSafeCheck()
@@ -145,6 +207,8 @@ async def device_screenshot(confirmed: bool = False) -> Image:
 
 async def input_action(confirmed, description, action, point=None):
     explicit(confirmed)
+    if PAUSED:
+        raise PermissionError("Device controls are paused")
     if LOCK.locked():
         raise RuntimeError("A device action is already in progress")
     async with LOCK:
@@ -153,8 +217,10 @@ async def input_action(confirmed, description, action, point=None):
         hwnd, bounds, title = foreground()
         if not target_allowed(region, bounds, point):
             raise ValueError("The target must be in the authorized region and foreground window")
-        await local_approval(f"Foreground window: {title}\nRegion: {region}\nAction: {description}\nApprove only if you recognize the exact action. Do not enter secrets, authorize payments, or approve security changes through this tool.")
+        await device_approval(f"Foreground window: {title}\nRegion: {region}\nAction: {description}\nApprove only if you recognize the exact action. Do not enter secrets, authorize payments, or approve security changes through this tool.")
         await asyncio.sleep(0.2)
+        if PAUSED:
+            raise PermissionError("Device controls are paused")
         next_hwnd, next_bounds, _ = foreground()
         if region_for(gui) != region or next_hwnd != hwnd or next_bounds != bounds or not target_allowed(region, next_bounds, point):
             raise RuntimeError("Target window or display changed; action cancelled")

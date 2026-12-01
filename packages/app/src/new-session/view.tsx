@@ -147,7 +147,7 @@ export function NewSessionView(props: {
               <Show when={chatHome}>
                 <OpenChatQuickActions composer={props.composer} />
                 <OpenChatMemory composer={props.composer} directory={props.workspace.project.root} />
-                <OpenChatTools directory={() => {
+                <OpenChatTools composer={props.composer} directory={() => {
                   const selection = props.workspace.selection.value()
                   if (selection === "create") return undefined
                   return selection === "main" ? props.workspace.project.root() || undefined : selection

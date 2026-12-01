@@ -1,4 +1,4 @@
-import { createMemo, createSignal, For, Show } from "solid-js"
+import { createMemo, createSignal, For, onCleanup, Show } from "solid-js"
 import { createStore } from "solid-js/store"
 import { Schema } from "effect"
 import { uuid } from "@opencode/util/uuid"
@@ -8,6 +8,8 @@ import { useLanguage } from "@/runtime/i18n/language"
 import { useServerSDK } from "@/runtime/server/client"
 import type { ComposerModel } from "@/composer/model"
 import { MAX_TEMPLATES, MAX_TEMPLATE_TEXT, saveTemplate, searchTemplates, validTemplate, exportTemplates, importTemplates, promptVariables, expandPrompt, type PromptTemplate } from "./prompt-library-data"
+
+import { decryptPromptBackup, encryptPromptBackup, MAX_PROMPT_BACKUP, supportsEncryptedBackup } from "./prompt-backup"
 
 const Template = Persistence.struct({ id: Schema.String, title: Schema.String, text: Schema.String })
 const Library = Persistence.struct({ items: Persistence.array(Template) })
@@ -29,6 +31,9 @@ export function OpenChatPromptLibrary(props: { composer: ComposerModel }) {
   const [remove, setRemove] = createSignal(false)
   const [backup, setBackup] = createSignal("")
   const [backupStatus, setBackupStatus] = createSignal("")
+  const [backupPassword, setBackupPassword] = createSignal("")
+  const [backupOperation, setBackupOperation] = createSignal<"idle" | "encrypting" | "decrypting" | "disposed">("idle")
+  onCleanup(() => setBackupOperation("disposed"))
   const [variables, setVariables] = createSignal<Record<string,string>>({})
   const [variableReview, setVariableReview] = createSignal<string>()
   const ar = () => language.locale() === "ar"
@@ -71,11 +76,33 @@ export function OpenChatPromptLibrary(props: { composer: ComposerModel }) {
     const text = expandPrompt(item.text, variables())
     if (text !== undefined) insertText(text)
   }
-  function mergeBackup() {
+  function mergeBackup(raw: string) {
     if (!ready() || dirty()) return
-    const next = importTemplates(backup(), library.items, uuid)
+    const next = importTemplates(raw, library.items, uuid)
     if (!next) { setBackupStatus(ar() ? "حزمة غير صالحة أو أسماء مكررة أو تجاوز الحد" : "Invalid backup, duplicate names or capacity exceeded"); return }
     setLibrary("items", next); setBackup(""); setBackupStatus(ar() ? "تم دمج الأوامر دون استبدال" : "Prompts merged without overwrite")
+  }
+  async function transferBackup(operation: "encrypting" | "decrypting") {
+    if (!supportsEncryptedBackup() || backupOperation() !== "idle" || backupPassword().length < 12) return
+    const password = backupPassword()
+    const raw = operation === "encrypting" ? exportTemplates(library.items) : backup()
+    setBackupOperation(operation)
+    setBackupPassword("")
+    setBackupStatus("")
+    try {
+      const result = operation === "encrypting" ? await encryptPromptBackup(raw, password) : await decryptPromptBackup(raw, password)
+      if (backupOperation() !== operation) return
+      if (operation === "encrypting") {
+        setBackup(result)
+        setBackupStatus(ar() ? "النسخة المشفّرة جاهزة للنسخ." : "Encrypted backup ready to copy.")
+      } else if (dirty()) {
+        setBackupStatus(ar() ? "احفظ المسودة قبل الدمج." : "Save the draft before merging.")
+      } else mergeBackup(result)
+    } catch {
+      if (backupOperation() === operation) setBackupStatus(ar() ? "تعذّر معالجة النسخة المشفّرة." : "Could not process the encrypted backup.")
+    } finally {
+      if (backupOperation() === operation) setBackupOperation("idle")
+    }
   }
   function erase() {
     if (!remove() || conflict() || !chosen()) return
@@ -118,9 +145,18 @@ export function OpenChatPromptLibrary(props: { composer: ComposerModel }) {
           </Show>
           <details class="rounded-lg border border-v2-border-border-muted p-2"><summary class="cursor-pointer text-xs">{ar() ? "نسخ واستيراد المكتبة" : "Library backup and import"}</summary>
             <p class="text-xs">{ar() ? "استخدم {{topic}} في نص الأمر لإدخال متغير. النسخة تشمل نصوص الأوامر؛ لا تشارك أسرارًا." : "Use {{topic}} in a prompt for a variable. Backup includes prompt text; do not share secrets."}</p>
-            <button type="button" class={button} onClick={() => setBackup(exportTemplates(library.items))}>{ar() ? "إعداد نسخة JSON" : "Prepare JSON backup"}</button>
-            <textarea class={field} rows={4} maxLength={500000} value={backup()} onInput={e => setBackup(e.currentTarget.value)} />
-            <button type="button" class={button} disabled={dirty() || !backup().trim()} onClick={mergeBackup}>{ar() ? "دمج دون استبدال" : "Merge without overwrite"}</button>
+            <button type="button" class={button} disabled={backupOperation() !== "idle"} onClick={() => setBackup(exportTemplates(library.items))}>{ar() ? "إعداد نسخة JSON" : "Prepare JSON backup"}</button>
+            <textarea class={field} rows={4} disabled={backupOperation() !== "idle"} maxLength={MAX_PROMPT_BACKUP} value={backup()} onInput={e => setBackup(e.currentTarget.value)} />
+            <button type="button" class={button} disabled={backupOperation() !== "idle" || dirty() || !backup().trim()} onClick={() => mergeBackup(backup())}>{ar() ? "دمج دون استبدال" : "Merge without overwrite"}</button>
+            <Show when={supportsEncryptedBackup()}>
+              <label class="flex flex-col gap-1 text-xs">{ar() ? "كلمة مرور النسخة المشفّرة (12 حرفًا على الأقل)" : "Encrypted backup password (12 characters minimum)"}
+                <input type="password" autocomplete="new-password" class={field} maxLength={256} disabled={backupOperation() !== "idle"} value={backupPassword()} onInput={e => setBackupPassword(e.currentTarget.value)} />
+              </label>
+              <div class="flex flex-wrap gap-2">
+                <button type="button" class={button} disabled={backupOperation() !== "idle" || backupPassword().length < 12} onClick={() => void transferBackup("encrypting")}>{ar() ? "تشفير نسخة" : "Encrypt backup"}</button>
+                <button type="button" class={button} disabled={backupOperation() !== "idle" || backupPassword().length < 12 || dirty() || !backup().trim()} onClick={() => void transferBackup("decrypting")}>{ar() ? "فك التشفير والدمج" : "Decrypt and merge"}</button>
+              </div>
+            </Show>
             <p role="status" class="text-xs">{backupStatus()}</p>
           </details>
           <p class="text-xs text-v2-text-text-muted">{copy().limit} · {library.items.length}/{MAX_TEMPLATES}</p>

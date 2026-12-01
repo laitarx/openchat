@@ -5,6 +5,8 @@ import { useData } from "@/runtime/server/current"
 import { usePluginHost } from "@/runtime/plugin/host"
 import { BuiltinCommand } from "@opencode/plugin/gui/builtin"
 import { DialogMcp } from "@/providers/connect/mcp-dialog"
+import type { ComposerModel } from "@/composer/model"
+import { OpenChatDictation } from "./dictation"
 import { OpenChatRecordAudio } from "./record-audio"
 import { OpenChatPluginDirectory } from "./plugin-directory"
 import { OpenChatSkillAuthor } from "./skill-author"
@@ -27,7 +29,7 @@ const copy = {
 }
 const button = "rounded-lg border border-v2-border-border-muted px-3 py-2 text-xs hover:bg-v2-overlay-simple-overlay-hover disabled:opacity-50 focus-visible:-outline-offset-2"
 
-export function OpenChatTools(props: { directory: () => string | undefined }) {
+export function OpenChatTools(props: { directory: () => string | undefined; composer?: ComposerModel }) {
   const language = useLanguage()
   const dialog = useDialog()
   const data = useData()
@@ -75,7 +77,7 @@ export function OpenChatTools(props: { directory: () => string | undefined }) {
       <summary class="cursor-pointer text-sm font-medium">{labels().title}</summary>
       <section aria-label={labels().title} class="mt-3 flex flex-col gap-3">
         <p class="text-xs leading-5 text-v2-text-text-muted">{labels().help}</p>
-        <div><button type="button" class={button} onClick={() => void dialog.push(() => <OpenChatRecordAudio />)}>{language.locale() === "ar" ? "تسجيل الصوت محليًا" : "Record audio locally"}</button></div>
+        <div class="flex flex-wrap gap-2"><button type="button" class={button} onClick={() => void dialog.push(() => <OpenChatRecordAudio />)}>{language.locale() === "ar" ? "تسجيل الصوت محليًا" : "Record audio locally"}</button><Show when={props.composer}>{composer => <button type="button" class={button} onClick={() => void dialog.push(() => <OpenChatDictation composer={composer()} />)}>{ar() ? "إملاء محلي" : "On-device dictation"}</button>}</Show></div>
         <section class="rounded-lg border border-v2-border-border-muted p-3 flex flex-col gap-2">
           <span class="text-sm font-medium">{ar() ? "المتصفح والملفات الأصلية" : "Native browser and files"}</span>
           <p class="text-xs">{ar() ? "استخدم متصفح OpenCode المدمج في تطبيق سطح المكتب، وعارض ملفات Word وExcel وPowerPoint من مستعرض الملفات. افتح محادثة أولًا؛ متصفح Playwright MCP اختياري ومنفصل." : "Use OpenCode's native desktop browser and the Word, Excel and PowerPoint viewers in its file browser. Open a conversation first; optional Playwright MCP is separate."}</p>
