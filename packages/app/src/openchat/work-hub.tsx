@@ -81,8 +81,8 @@ export function OpenChatWorkHub(props: { directory: () => string | undefined }) 
     } catch { setStatus(ar() ? "تعذر الاستئناف دون تغيير النموذج" : "Could not continue without changing the model") }
     finally { setBusy(false); void refresh() }
   }
-  const [review, setReview] = createSignal<{ directory: string; providerID: string; modelID: string }>()
-  const [stop, setStop] = createSignal<{ id: string; job: boolean }>()
+  const [review, setReview] = createSignal<{ directory: string; providerID: string; modelID: string; goal: string; task: TaskID }>()
+  const [stop, setStop] = createSignal<{ id: string; job: boolean; directory: string | undefined; sessionID: string }>()
   const preferred = () => presets.items.find(item => item.task === task())
   const choiceKey = () => { const item = preferred(); return item ? taskModelKey(item) : "" }
   const choiceInfo = () => choices().find(m => taskModelKey({ providerID: m.providerID, modelID: m.id }) === choiceKey())
@@ -113,7 +113,7 @@ export function OpenChatWorkHub(props: { directory: () => string | undefined }) 
   async function launch() {
     const directory = props.directory(), choice = preferred(), text = goal().trim(), kind = task()
     const approved = review()
-    if (!directory || !choice || !text || busy() || !approved || approved.directory !== directory || approved.providerID !== choice.providerID || approved.modelID !== choice.modelID) return
+    if (!directory || !choice || !text || busy() || !approved || approved.directory !== directory || approved.providerID !== choice.providerID || approved.modelID !== choice.modelID || approved.goal !== text || approved.task !== kind) return
     setBusy(true); setReview(undefined)
     let id: string | undefined
     try {
@@ -132,9 +132,12 @@ export function OpenChatWorkHub(props: { directory: () => string | undefined }) 
   }
   async function cancel() {
     const target = stop()
-    if (!target || busy()) return
+    if (!target || !target.directory || target.directory !== props.directory() || busy()) return
     setBusy(true); setStop(undefined)
     try {
+      const session = await sdk.api.session.get({ sessionID: target.sessionID })
+      if (session.location.directory !== target.directory || props.directory() !== target.directory || !(session.metadata?.openchatWork === true || session.title?.startsWith(prefix))) throw Error("Task scope changed")
+      if (target.job) { const current = await sdk.api.experimental.job.list(); if (!current.some(j => j.id === target.id && j.sessionID === target.sessionID && j.status === "running") || props.directory() !== target.directory) throw Error("Job changed") }
       if (target.job) await sdk.api.experimental.job.cancel({ id: target.id })
       else await sdk.api.session.interrupt({ sessionID: target.id })
       setStatus(ar() ? "طُلب الإيقاف من المحرك" : "Stop requested from engine")
@@ -155,13 +158,13 @@ export function OpenChatWorkHub(props: { directory: () => string | undefined }) 
       <Show when={choiceInfo()}>{m => <div class="text-xs flex flex-col gap-1"><span>{ar() ? "سياق النموذج" : "Context"}: {m().limit.context}</span><span>{ar() ? "دعم الأدوات" : "Tool support"}: {m().capabilities.tools ? (ar() ? "نعم" : "Yes") : (ar() ? "غير معلن" : "Not advertised")}</span><Show when={m().cost.length > 0}><span>{ar() ? "تكلفة معلنة لكل مليون رمز، أول شريحة" : "Catalog price per million tokens, first tier"}: ${m().cost[0].input} / ${m().cost[0].output} USD</span></Show></div>}</Show>
       <p class="text-xs"><bdi>{preferred() ? preferred()!.providerID + " / " + preferred()!.modelID : (ar() ? "لا يوجد نموذج مخصص" : "No task model configured")}</bdi></p>
       <textarea class={field} rows={3} maxLength={16000} value={goal()} onInput={e => { setGoal(e.currentTarget.value); setReview(undefined) }} placeholder={ar() ? "هدف المهمة" : "Task goal"} />
-      <button type="button" class={button} disabled={!ready() || !preferred() || !goal().trim() || !props.directory() || busy()} onClick={() => { const directory = props.directory(), choice = preferred(); if (directory && choice) setReview({ directory, providerID: choice.providerID, modelID: choice.modelID }) }}>{ar() ? "مراجعة المهمة" : "Review task"}</button>
-      <Show when={review()}><p class="text-xs">{ar() ? "سيُرسل الهدف إلى النموذج المحدد وقد تُحسب تكاليف المزود. تبقى صلاحيات الأدوات بيد المحرك." : "The goal will be sent to the selected model; provider charges may apply. Engine permissions still apply."}</p><div class="flex gap-2"><button type="button" class={button} onClick={() => void launch()}>{ar() ? "ابدأ المهمة" : "Start task"}</button><button type="button" class={button} onClick={() => setReview(undefined)}>{ar() ? "إلغاء" : "Cancel"}</button></div></Show>
+      <button type="button" class={button} disabled={!ready() || !preferred() || !goal().trim() || !props.directory() || busy()} onClick={() => { const directory = props.directory(), choice = preferred(); if (directory && choice) setReview({ directory, providerID: choice.providerID, modelID: choice.modelID, goal: goal().trim(), task: task() }) }}>{ar() ? "مراجعة المهمة" : "Review task"}</button>
+      <Show when={review()}>{approved => <><div class="rounded border border-v2-border-border-muted p-2 text-xs"><bdi>{approved().task} · {approved().providerID} / {approved().modelID}</bdi><pre dir="auto" class="max-h-32 overflow-auto whitespace-pre-wrap break-words">{approved().goal}</pre></div><p class="text-xs">{ar() ? "سيُرسل الهدف إلى النموذج المحدد وقد تُحسب تكاليف المزود. تبقى صلاحيات الأدوات بيد المحرك." : "The goal will be sent to the selected model; provider charges may apply. Engine permissions still apply."}</p><div class="flex gap-2"><button type="button" class={button} onClick={() => void launch()}>{ar() ? "ابدأ المهمة" : "Start task"}</button><button type="button" class={button} onClick={() => setReview(undefined)}>{ar() ? "إلغاء" : "Cancel"}</button></div></>}</Show>
       <button type="button" class={button} disabled={busy() || !props.directory()} onClick={() => void refresh()}>{ar() ? "تحديث المهام" : "Refresh tasks"}</button>
       <For each={runs()} fallback={<p class="text-xs">{ar() ? "لا توجد مهام ظاهرة" : "No tasks shown"}</p>}>{run => <div class="rounded-lg border border-v2-border-border-muted p-2 text-xs flex flex-col gap-1"><bdi>{run.title}</bdi><bdi>{run.id}</bdi><span>{run.running ? (ar() ? "قيد التنفيذ" : "Running") : run.outcome ?? (ar() ? "خامل أو غير مكتمل" : "Idle or incomplete")}</span>
         <Show when={run.approvals > 0}><span>{ar() ? "طلبات موافقة معلقة" : "Pending approvals"}: {run.approvals}</span></Show>
-        <div class="flex flex-wrap gap-2"><button type="button" class={button} onClick={() => tabs.previewSession({ server: server.key, sessionId: run.id })}>{ar() ? "فتح المحادثة والموافقات" : "Open conversation and approvals"}</button><button type="button" class={button} disabled={busy()} onClick={() => void readReport(run)}>{ar() ? "آخر المخرجات" : "Recent output"}</button><button type="button" class={button} disabled={busy() || !run.model} onClick={() => { setContinueRun(run); setFollowup("") }}>{ar() ? "متابعة المهمة" : "Continue task"}</button></div><button type="button" class={button} disabled={busy()} onClick={() => setStop({ id: run.id, job: false })}>{ar() ? "طلب إيقاف المحادثة" : "Request session stop"}</button>
-        <For each={jobs().filter(j => j.sessionID === run.id)}>{j => <div class="flex flex-wrap items-center gap-2"><bdi>{j.title ?? j.kind} · {j.status}</bdi><Show when={j.status === "running"}><button type="button" class={button} disabled={busy()} onClick={() => setStop({ id: j.id, job: true })}>{ar() ? "إيقاف العمل" : "Stop job"}</button></Show></div>}</For>
+        <div class="flex flex-wrap gap-2"><button type="button" class={button} onClick={() => tabs.previewSession({ server: server.key, sessionId: run.id })}>{ar() ? "فتح المحادثة والموافقات" : "Open conversation and approvals"}</button><button type="button" class={button} disabled={busy()} onClick={() => void readReport(run)}>{ar() ? "آخر المخرجات" : "Recent output"}</button><button type="button" class={button} disabled={busy() || !run.model} onClick={() => { setContinueRun(run); setFollowup("") }}>{ar() ? "متابعة المهمة" : "Continue task"}</button></div><button type="button" class={button} disabled={busy()} onClick={() => setStop({ id: run.id, job: false, directory: props.directory(), sessionID: run.id })}>{ar() ? "طلب إيقاف المحادثة" : "Request session stop"}</button>
+        <For each={jobs().filter(j => j.sessionID === run.id)}>{j => <div class="flex flex-wrap items-center gap-2"><bdi>{j.title ?? j.kind} · {j.status}</bdi><Show when={j.status === "running"}><button type="button" class={button} disabled={busy()} onClick={() => setStop({ id: j.id, job: true, directory: props.directory(), sessionID: run.id })}>{ar() ? "إيقاف العمل" : "Stop job"}</button></Show></div>}</For>
       </div>}</For>
       <Show when={continueRun()}>{run => <section class="rounded-lg border border-v2-border-border-muted p-2 flex flex-col gap-2"><p class="text-xs">{ar() ? "متابعة المحادثة نفسها بالنموذج التالي؛ لا إعادة تشغيل تلقائية للأوامر السابقة." : "Continue the same conversation with this model; no automatic replay of previous commands."} <bdi>{run().model?.providerID} / {run().model?.id}</bdi></p><textarea class={field} rows={3} maxLength={16000} value={followup()} onInput={e => setFollowup(e.currentTarget.value)} /><div class="flex gap-2"><button type="button" class={button} disabled={busy() || !followup().trim()} onClick={() => void resume()}>{ar() ? "تأكيد المتابعة" : "Confirm continuation"}</button><button type="button" class={button} onClick={() => setContinueRun(undefined)}>{ar() ? "إلغاء" : "Cancel"}</button></div></section>}</Show>
       <Show when={report()}>{value => <section class="rounded-lg border border-v2-border-border-muted p-2 text-xs"><bdi>{value().id}</bdi><pre class="max-h-72 overflow-auto whitespace-pre-wrap break-words" dir="auto">{value().text || (ar() ? "لا توجد مخرجات نصية حديثة" : "No recent text output")}</pre><button type="button" class={button} onClick={() => setReport(undefined)}>{ar() ? "إغلاق" : "Close"}</button></section>}</Show>

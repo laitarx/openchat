@@ -2,6 +2,7 @@ import { createEffect, createSignal, For, Show } from "solid-js"
 import { useServerSDK } from "@/runtime/server/client"
 import { useLanguage } from "@/runtime/i18n/language"
 import { OpenChatOfficeGrid } from "./office-grid"
+import { decodeArtifactPackage, encodeArtifactPackage, MAX_ARTIFACT_PACKAGE, validArtifactPath } from "./artifact-package"
 
 const button = "rounded-lg border border-v2-border-border-muted px-3 py-2 text-xs disabled:opacity-50"
 const field = "w-full rounded-lg border border-v2-border-border-muted bg-v2-background-bg-base p-2 text-sm"
@@ -30,6 +31,7 @@ export function OpenChatArtifactStudio(props: { directory: () => string | undefi
   const [showRevisions, setShowRevisions] = createSignal(false)
   const [removeFile, setRemoveFile] = createSignal<string>()
   const [dirty, setDirty] = createSignal(false)
+  const [importReview, setImportReview] = createSignal<ReturnType<typeof decodeArtifactPackage>>()
   const [enableReview, setEnableReview] = createSignal(false)
   async function enableArtifacts() {
     if (!enableReview() || busy()) return
@@ -53,7 +55,7 @@ export function OpenChatArtifactStudio(props: { directory: () => string | undefi
     setDraft(v => ({ ...v, files: { ...v.files, "design.svg": text } }))
     setDirty(true)
   }
-  createEffect(() => { props.directory(); setItems([]); setDraft(initial()); setFile("README.md"); setDirty(false); setConfirm(undefined); setRemoveFile(undefined) })
+  createEffect(() => { props.directory(); setItems([]); setDraft(initial()); setFile("README.md"); setDirty(false); setConfirm(undefined); setRemoveFile(undefined); setImportReview(undefined) })
   async function refresh() {
     const directory = props.directory()
     if (!directory || busy()) return
@@ -115,8 +117,30 @@ export function OpenChatArtifactStudio(props: { directory: () => string | undefi
   }
   function addFile() {
     const name = newFile().trim()
-    if (busy() || !/^[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*\.[a-zA-Z0-9]+$/.test(name) || name.length > 150 || Object.hasOwn(draft().files, name) || Object.keys(draft().files).length >= 30) return
+    if (busy() || !validArtifactPath(name) || Object.hasOwn(draft().files, name) || Object.keys(draft().files).length >= 30) return
     setDraft(v => ({ ...v, files: { ...v.files, [name]: "" } })); setNewFile(""); setFile(name); setDirty(true)
+  }
+  function downloadText(name: string, content: string, type: string) {
+    const url = URL.createObjectURL(new Blob([content], { type }))
+    try { const a = document.createElement("a"); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove() }
+    finally { URL.revokeObjectURL(url) }
+  }
+  function downloadPackage() {
+    const content = encodeArtifactPackage(draft())
+    if (!content) { setStatus(ar() ? "الحزمة غير صالحة أو تتجاوز الحد" : "Invalid or oversized package"); return }
+    downloadText("openchat-artifact.json", content, "application/json")
+  }
+  async function importPackage(selected: File | undefined) {
+    if (!selected || busy() || dirty()) return
+    const directory = props.directory()
+    setBusy(true); setImportReview(undefined)
+    try {
+      if (selected.size > MAX_ARTIFACT_PACKAGE) throw Error("Package too large")
+      const value = decodeArtifactPackage(await selected.text())
+      if (!value) throw Error("Invalid package")
+      if (directory === props.directory() && !dirty()) setImportReview(value)
+    } catch { setStatus(ar() ? "تعذر استيراد الحزمة" : "Invalid or oversized artifact package") }
+    finally { setBusy(false) }
   }
   function download() {
     const name = file().split("/").at(-1) ?? "artifact.txt"
@@ -130,6 +154,11 @@ export function OpenChatArtifactStudio(props: { directory: () => string | undefi
       <p class="text-xs">{ar() ? "مكتبة ملفات نصية محلية على الخادم، مع قوالب مستندات وجداول وعروض وتصميم SVG ومواقع. محرر مصدر، وليس محرر Office أصليًا. المعاينة نصية فقط ولا تشغّل الكود." : "Local server text-artifact library with document, CSV, slide, SVG and site templates. Source editor, not native Office editing. Preview is text-only; code is not executed."}</p>
       <div class="flex flex-wrap gap-2"><button class={button} type="button" disabled={busy()} onClick={() => setEnableReview(true)}>{ar() ? "تفعيل مكتبة Artifacts على الخادم" : "Enable server artifact library"}</button><Show when={enableReview()}><p class="text-xs">{ar() ? "سيُحفظ الإعداد لجميع مشاريع هذا الخادم. سيظل اختيار المزود والصلاحيات تحت تحكم المحرك." : "This setting applies to all server projects. Provider choice and permissions remain controlled by the engine."}</p><button class={button} type="button" disabled={busy()} onClick={() => void enableArtifacts()}>{ar() ? "تأكيد التفعيل" : "Confirm enable"}</button><button class={button} type="button" onClick={() => setEnableReview(false)}>{ar() ? "إلغاء" : "Cancel"}</button></Show></div>
       <div class="flex flex-wrap gap-2"><button class={button} type="button" disabled={busy()} onClick={() => void refresh()}>{ar() ? "تحميل المكتبة" : "Load library"}</button><For each={Object.keys(templates) as (keyof typeof templates)[]}>{kind => <button class={button} type="button" disabled={busy() || dirty()} onClick={() => template(kind)}>{kind}</button>}</For></div>
+      <div class="flex flex-col gap-2 rounded-lg border border-v2-border-border-muted p-2">
+        <button type="button" class={button} disabled={busy() || !draft().title.trim()} onClick={downloadPackage}>{ar() ? "تنزيل المشروع بكل ملفاته" : "Download complete project package"}</button>
+        <label class="text-xs">{ar() ? "استيراد حزمة مشروع (JSON)" : "Import project package (JSON)"}<input class={field} type="file" accept=".json,application/json" disabled={busy() || dirty()} onChange={e => { const selected = e.currentTarget.files?.[0]; e.currentTarget.value = ""; void importPackage(selected) }} /></label>
+        <Show when={importReview()}>{value => <section class="flex flex-col gap-2 text-xs"><p>{ar() ? "استيراد مسودة مستقلة دون تشغيل الملفات أو الكتابة على الخادم:" : "Import as a separate draft without running files or writing to the server:"} <bdi>{value().title}</bdi> · {Object.keys(value().files).length}</p><button type="button" class={button} disabled={busy() || dirty()} onClick={() => { if (dirty() || busy()) return; setDraft(value()); setFile(value().entry); setDirty(true); setConfirm(undefined); setImportReview(undefined) }}>{ar() ? "تأكيد الاستيراد" : "Confirm import"}</button><button type="button" class={button} onClick={() => setImportReview(undefined)}>{ar() ? "إلغاء" : "Cancel"}</button></section>}</Show>
+      </div>
       <input class={field} value={search()} onInput={e => setSearch(e.currentTarget.value)} placeholder={ar() ? "البحث في المكتبة" : "Search library"} /><label class="text-xs flex items-center gap-2"><input type="checkbox" checked={showRevisions()} onChange={e => setShowRevisions(e.currentTarget.checked)} />{ar() ? "عرض الإصدارات المحفوظة" : "Show saved revisions"}</label>
       <For each={items().filter(i => (showRevisions() || !i.title.startsWith("Revision · ")) && i.title.toLowerCase().includes(search().trim().toLowerCase()))}>{item => <button type="button" class={button} disabled={dirty() || busy()} onClick={() => void load(item)}><bdi>{item.title}</bdi></button>}</For>
       <input disabled={busy()} class={field} maxLength={120} value={draft().title} onInput={e => { setDraft(v => ({ ...v, title: e.currentTarget.value })); setDirty(true) }} placeholder={ar() ? "العنوان" : "Title"} />
