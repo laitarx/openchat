@@ -58,6 +58,10 @@ def foreground():
     from ctypes import wintypes
     user = ctypes.windll.user32
     user.GetForegroundWindow.restype = wintypes.HWND
+    user.GetWindowRect.argtypes = (wintypes.HWND, ctypes.POINTER(wintypes.RECT))
+    user.GetWindowRect.restype = wintypes.BOOL
+    user.GetWindowTextW.argtypes = (wintypes.HWND, wintypes.LPWSTR, ctypes.c_int)
+    user.GetWindowTextW.restype = ctypes.c_int
     hwnd = user.GetForegroundWindow()
     rect = wintypes.RECT()
     if not hwnd or not user.GetWindowRect(hwnd, ctypes.byref(rect)):

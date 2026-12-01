@@ -1666,6 +1666,63 @@ async function expectToken(element: Locator, property: string, token: string) {
   await expect(element).toHaveCSS(property, color)
 }
 
+test("OpenChat: distinct task model preferences survive reload and apply without sending", async ({ page }) => {
+  const prompts: unknown[] = []
+  const view = await openDraft(page, {
+    name: "OpenChatTaskModels",
+    seed: { locale: "en" },
+    provider: provider({ id: "everyday", name: "Everyday" }, { id: "researcher", name: "Researcher" }),
+    onPrompt: (prompt) => void prompts.push(prompt),
+  })
+  const panel = page.locator('[data-slot="openchat-task-models"]')
+  await panel.getByText("Models by task", { exact: true }).click()
+  const task = panel.getByRole("combobox", { name: "Task", exact: true })
+  const model = panel.getByRole("combobox", { name: "Preferred model", exact: true })
+  const apply = panel.getByRole("button", { name: "Use task model" })
+  await expect(model.getByRole("option", { name: /Researcher/ })).toHaveCount(1)
+  await model.selectOption(JSON.stringify(["opencode", "everyday"]))
+  await task.selectOption("research")
+  await model.selectOption(JSON.stringify(["opencode", "researcher"]))
+  await apply.click()
+  await expect(page.locator('[data-action="composer-model"]')).toContainText("Researcher")
+  await expect(view.editor).toHaveText("")
+  expect(prompts).toHaveLength(0)
+  await page.reload()
+  await expect(view.editor).toBeEditable()
+  await panel.getByText("Models by task", { exact: true }).click()
+  await expect(model).toHaveValue(JSON.stringify(["opencode", "everyday"]))
+  await task.selectOption("research")
+  await expect(model).toHaveValue(JSON.stringify(["opencode", "researcher"]))
+  await task.selectOption("chat")
+  await apply.click()
+  await expect(page.locator('[data-action="composer-model"]')).toContainText("Everyday")
+  expect(prompts).toHaveLength(0)
+})
+
+test("OpenChat: plugin directory searches and reviews disabled registration without automatic connection", async ({ page }) => {
+  let entries: unknown[] = []
+  let adds = 0
+  await openDraft(page, { name: "OpenChatPluginDirectory", seed: { locale: "en" }, mcp: () => entries })
+  await page.route("**/api/experimental/mcp/openchat_github*", async (route) => {
+    adds++
+    expect(route.request().method()).toBe("PUT")
+    expect(route.request().postDataJSON()).toEqual({ config: { type: "remote", url: "https://api.githubcopilot.com/mcp/", disabled: true, protocol: "auto" } })
+    entries = [{ name: "openchat_github", status: { status: "disabled" } }]
+    await route.fulfill({ status: 204, headers: { "access-control-allow-origin": "*" } })
+  })
+  await page.getByText("Tools & integrations", { exact: true }).click()
+  const directory = page.locator('[data-slot="openchat-plugin-directory"]')
+  await directory.getByText("Plugin directory", { exact: true }).click()
+  await directory.getByRole("textbox", { name: "Search integrations" }).fill("GitHub")
+  await expect(directory.getByText("GitHub", { exact: true })).toBeVisible()
+  await expect(directory.getByText("Notion", { exact: true })).toHaveCount(0)
+  await directory.getByRole("button", { name: "Add for this runtime" }).click()
+  expect(adds).toBe(0)
+  await directory.getByRole("button", { name: "Confirm disabled addition" }).click()
+  await expect.poll(() => adds).toBe(1)
+  await expect(directory.getByRole("button", { name: "Confirm disabled addition" })).toHaveCount(0)
+})
+
 test("OpenChat: saved personal memory survives reload and is inserted only by request", async ({ page }) => {
   const prompts: unknown[] = []
   const view = await openDraft(page, {
