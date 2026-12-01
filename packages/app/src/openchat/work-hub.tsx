@@ -6,7 +6,7 @@ import { useServerSDK } from "@/runtime/server/client"
 import { useServer } from "@/runtime/server/current"
 import { useTabs } from "@/shell/tabs/tabs"
 import { useLanguage } from "@/runtime/i18n/language"
-import { taskIDs, taskModelAvailable, taskStarter, type TaskID } from "./task-models"
+import { taskIDs, taskModelAvailable, taskModelKey, taskStarter, type TaskID } from "./task-models"
 
 const Entry = Persistence.struct({ task: Schema.Literals(taskIDs), providerID: Schema.String, modelID: Schema.String })
 const Presets = Persistence.struct({ items: Persistence.array(Entry) })
@@ -21,7 +21,7 @@ export function OpenChatWorkHub(props: { directory: () => string | undefined }) 
   const tabs = useTabs()
   const language = useLanguage()
   const ar = () => language.locale() === "ar"
-  const [presets, , , ready] = persisted({ ...Persist.serverGlobal(sdk.scope, "openchat.task-models.v1"), sync: true, syncAcrossViews: true }, Presets, { items: [] })
+  const [presets, setPresets, , ready] = persisted({ ...Persist.serverGlobal(sdk.scope, "openchat.task-models.v1"), sync: true, syncAcrossViews: true }, Presets, { items: [] })
   const [task, setTask] = createSignal<TaskID>("work")
   const [goal, setGoal] = createSignal("")
   const [open, setOpen] = createSignal(false)
@@ -29,6 +29,26 @@ export function OpenChatWorkHub(props: { directory: () => string | undefined }) 
   const [status, setStatus] = createSignal("")
   const [runs, setRuns] = createSignal<Run[]>([])
   const [jobs, setJobs] = createSignal<Job[]>([])
+  type Choice = { id: string; providerID: string; name: string; capabilities: { tools: boolean; input: string[] }; limit: { context: number }; cost: { input: number; output: number }[] }
+  const [choices, setChoices] = createSignal<Choice[]>([])
+  async function loadChoices() {
+    const directory = props.directory()
+    if (!directory || busy()) return
+    setBusy(true)
+    try {
+      const result = await sdk.api.model.list({ location: { directory }, types: ["chat"] })
+      if (props.directory() === directory) setChoices(result.data.filter(m => m.enabled))
+    } catch { setStatus(ar() ? "تعذر تحميل النماذج" : "Could not load models") }
+    finally { setBusy(false) }
+  }
+  function saveChoice(key: string) {
+    if (busy() || !ready()) return
+    const model = choices().find(m => taskModelKey({ providerID: m.providerID, modelID: m.id }) === key)
+    if (key && !model) return
+    const rest = presets.items.filter(item => item.task !== task()).map(item => ({ ...item }))
+    setPresets("items", model ? [...rest, { task: task(), providerID: model.providerID, modelID: model.id }] : rest)
+    setReview(undefined)
+  }
   const [continueRun, setContinueRun] = createSignal<Run>()
   const [followup, setFollowup] = createSignal("")
   const [report, setReport] = createSignal<{ id: string; text: string }>()
@@ -64,6 +84,8 @@ export function OpenChatWorkHub(props: { directory: () => string | undefined }) 
   const [review, setReview] = createSignal<{ directory: string; providerID: string; modelID: string }>()
   const [stop, setStop] = createSignal<{ id: string; job: boolean }>()
   const preferred = () => presets.items.find(item => item.task === task())
+  const choiceKey = () => { const item = preferred(); return item ? taskModelKey(item) : "" }
+  const choiceInfo = () => choices().find(m => taskModelKey({ providerID: m.providerID, modelID: m.id }) === choiceKey())
   const prefix = "OpenChat Work · "
   let generation = 0
   async function refresh() {
@@ -82,7 +104,7 @@ export function OpenChatWorkHub(props: { directory: () => string | undefined }) 
   createEffect(() => {
     props.directory()
     ++generation
-    setRuns([]); setJobs([]); setReview(undefined); setStop(undefined); setContinueRun(undefined); setReport(undefined)
+    setRuns([]); setJobs([]); setChoices([]); setReview(undefined); setStop(undefined); setContinueRun(undefined); setReport(undefined)
     if (!open()) return
     untrack(() => void refresh())
     const timer = setInterval(() => void refresh(), 5000)
@@ -124,6 +146,13 @@ export function OpenChatWorkHub(props: { directory: () => string | undefined }) 
     <div class="mt-2 flex flex-col gap-2">
       <p class="text-xs">{ar() ? "مهام حقيقية في محادثات مستقلة على الخادم. اضبط نموذج المهمة أولًا في النماذج حسب المهمة؛ لا يوجد بديل مدفوع تلقائي. راجع الصلاحيات في المحادثة الأصلية." : "Real tasks in independent server sessions. Set a task model first; no paid fallback. Review permissions in the original conversation."}</p>
       <select class={field} value={task()} onChange={e => { const next = taskIDs.find(t => t === e.currentTarget.value); if (next) { setTask(next); setReview(undefined) } }}><For each={taskIDs}>{t => <option value={t}>{t}</option>}</For></select>
+      <button type="button" class={button} disabled={busy() || !props.directory()} onClick={() => void loadChoices()}>{ar() ? "تحميل نماذج المحادثة المتاحة" : "Load available chat models"}</button>
+      <select class={field} disabled={busy() || !ready()} value={choiceKey()} onChange={e => saveChoice(e.currentTarget.value)}>
+        <option value="" selected={!choiceKey()}>{ar() ? "دون نموذج مخصص" : "No preset"}</option>
+        <Show when={preferred() && !choiceInfo()}><option value={choiceKey()} selected disabled>{preferred()?.providerID} / {preferred()?.modelID}</option></Show>
+        <For each={choices()}>{model => <option value={taskModelKey({ providerID: model.providerID, modelID: model.id })} selected={choiceKey() === taskModelKey({ providerID: model.providerID, modelID: model.id })}>{model.providerID} / {model.name}</option>}</For>
+      </select>
+      <Show when={choiceInfo()}>{m => <div class="text-xs flex flex-col gap-1"><span>{ar() ? "سياق النموذج" : "Context"}: {m().limit.context}</span><span>{ar() ? "دعم الأدوات" : "Tool support"}: {m().capabilities.tools ? (ar() ? "نعم" : "Yes") : (ar() ? "غير معلن" : "Not advertised")}</span><Show when={m().cost.length > 0}><span>{ar() ? "تكلفة معلنة لكل مليون رمز، أول شريحة" : "Catalog price per million tokens, first tier"}: ${m().cost[0].input} / ${m().cost[0].output} USD</span></Show></div>}</Show>
       <p class="text-xs"><bdi>{preferred() ? preferred()!.providerID + " / " + preferred()!.modelID : (ar() ? "لا يوجد نموذج مخصص" : "No task model configured")}</bdi></p>
       <textarea class={field} rows={3} maxLength={16000} value={goal()} onInput={e => { setGoal(e.currentTarget.value); setReview(undefined) }} placeholder={ar() ? "هدف المهمة" : "Task goal"} />
       <button type="button" class={button} disabled={!ready() || !preferred() || !goal().trim() || !props.directory() || busy()} onClick={() => { const directory = props.directory(), choice = preferred(); if (directory && choice) setReview({ directory, providerID: choice.providerID, modelID: choice.modelID }) }}>{ar() ? "مراجعة المهمة" : "Review task"}</button>
