@@ -4,7 +4,7 @@ import { useData } from "@/runtime/server/current"
 import { useLanguage } from "@/runtime/i18n/language"
 import { usePlatform } from "@/runtime/platform/platform"
 import { showToast } from "@/shell/notifications/toast"
-import { integrations, integrationConfig, integrationServerName, customIntegration, type Integration } from "./plugin-catalog"
+import { integrations, integrationConfig, integrationServerName, customIntegration, managedRemoteRegistration, type Integration } from "./plugin-catalog"
 
 export function OpenChatPluginDirectory(props: { directory: () => string | undefined; onAdded: () => void }) {
   const language = useLanguage()
@@ -31,9 +31,8 @@ export function OpenChatPluginDirectory(props: { directory: () => string | undef
       for (const entry of entries) {
         if (entry.type !== "document" || !entry.path) continue
         for (const [name, config] of Object.entries(entry.info.mcp?.servers ?? {})) {
-          if (!/^openchat_[a-z][a-z0-9_]{0,79}$/.test(name) || config.type !== "remote" ||
-              typeof config.url !== "string" || typeof config.disabled !== "boolean" || config.protocol !== "auto") continue
-          result.push({ name, url: config.url, path: entry.path, disabled: config.disabled })
+          const managed = managedRemoteRegistration(name, config)
+          if (managed) result.push({ ...managed, path: entry.path })
         }
       }
       if (directory !== props.directory()) return

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { integrations, integrationConfig, customIntegration, integrationServerName } from "./plugin-catalog"
+import { integrations, integrationConfig, customIntegration, integrationServerName, managedRemoteRegistration } from "./plugin-catalog"
 
 test("catalog never grants permissions or starts a connector", () => {
   expect(new Set(integrations.map((item) => item.id)).size).toBe(integrations.length)
@@ -19,4 +19,16 @@ test("custom remote configuration requires a valid explicit name and HTTPS endpo
   const entry = customIntegration("Example", "https://example.com/mcp")!
   expect(integrationServerName(entry)).toBe("openchat_custom_example")
   expect(integrationConfig(entry)?.mcp.servers["openchat_custom_example"]?.disabled).toBe(true)
+})
+
+
+test("saved registration controls only expose simple credential-free directory entries", () => {
+  const config = { type: "remote", url: "https://example.com/mcp", disabled: true, protocol: "auto" }
+  expect(managedRemoteRegistration("openchat_example", config)).toEqual({ name: "openchat_example", url: config.url, disabled: true })
+  expect(managedRemoteRegistration("openchat_example", { ...config, disabled: false })?.disabled).toBe(false)
+  expect(managedRemoteRegistration("other", config)).toBeUndefined()
+  expect(managedRemoteRegistration("openchat_example", { ...config, headers: { Authorization: "secret" } })).toBeUndefined()
+  expect(managedRemoteRegistration("openchat_example", { ...config, url: "https://user:secret@example.com/mcp" })).toBeUndefined()
+  expect(managedRemoteRegistration("openchat_example", { ...config, url: "https://example.com/mcp?token=secret" })).toBeUndefined()
+  expect(managedRemoteRegistration("openchat_supabase", { ...config, url: "https://mcp.supabase.com/mcp?read_only=true" })).toBeDefined()
 })

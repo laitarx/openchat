@@ -58,3 +58,17 @@ export function customIntegration(name: string, endpoint: string): Integration |
     }
   } catch { return }
 }
+
+/** Only show the exact credential-free remote registration shape created by the directory. */
+export function managedRemoteRegistration(name: string, config: unknown): { name: string; url: string; disabled: boolean } | undefined {
+  if (!/^openchat_[a-z][a-z0-9_]{0,79}$/.test(name) || !config || typeof config !== "object" || Array.isArray(config)) return
+  const value = config as Record<string, unknown>
+  if (Object.keys(value).length !== 4 || value.type !== "remote" || value.protocol !== "auto" ||
+      typeof value.url !== "string" || typeof value.disabled !== "boolean" || value.url.length > 500 || /[{}\s]/u.test(value.url)) return
+  try {
+    const url = new URL(value.url)
+    if (url.protocol !== "https:" || url.username || url.password || url.hash ||
+        (url.search && url.href !== "https://mcp.supabase.com/mcp?read_only=true")) return
+    return { name, url: value.url, disabled: value.disabled }
+  } catch { return }
+}
