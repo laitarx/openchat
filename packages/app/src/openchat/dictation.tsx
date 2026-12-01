@@ -21,7 +21,7 @@ type ErrorEvent = Event & { error: string }
 const button = "rounded-lg border border-v2-border-border-muted px-3 py-2 text-xs disabled:opacity-50"
 const field = "rounded border border-v2-border-border-muted bg-v2-background-bg-base p-2 text-sm"
 
-export function OpenChatDictation(props: { composer: ComposerModel }) {
+export function OpenChatDictation(props: { composer: ComposerModel } | { accept: (text: string) => void }) {
   const language = useLanguage()
   const dialog = useDialog()
   const tr = (ar: string, en: string) => language.locale() === "ar" ? ar : en
@@ -31,8 +31,8 @@ export function OpenChatDictation(props: { composer: ComposerModel }) {
   const dispatch = (event: Transition) => setState(value => transitionDictation(value, event))
   const active = () => state().status === "listening" || state().status === "stopping"
   const review = () => { const value = state(); return value.status === "review" ? value : undefined }
-  const canInsert = () => props.composer.mode() === "normal" && !props.composer.value().trim() &&
-    props.composer.parts().every(part => part.type === "text") && !props.composer.uploads().length
+  const canInsert = () => "accept" in props || (props.composer.mode() === "normal" && !props.composer.value().trim() &&
+    props.composer.parts().every(part => part.type === "text") && !props.composer.uploads().length)
   let release: (() => void) | undefined
   let requestStop: (() => void) | undefined
   onCleanup(() => {
@@ -102,6 +102,12 @@ export function OpenChatDictation(props: { composer: ComposerModel }) {
   function insert() {
     const text = review()?.text.trim()
     if (!text || !canInsert()) return
+    if ("accept" in props) {
+      props.accept(text)
+      dispatch({ type: "discard" })
+      dialog.close()
+      return
+    }
     props.composer.onInput(text, [{ type: "text", content: text, start: 0, end: text.length }], text.length)
     dispatch({ type: "discard" })
     dialog.close()
@@ -120,7 +126,7 @@ export function OpenChatDictation(props: { composer: ComposerModel }) {
     <DialogHeader><DialogTitle>{tr("إملاء محلي", "On-device dictation")}</DialogTitle></DialogHeader>
     <DialogBody>
       <div class="flex flex-col gap-3 p-2">
-        <p class="text-xs">{tr("راجع النص وأدرجه في مسودة فارغة. يبدأ التسجيل عند الضغط على تشغيل.", "Review the text and insert it into an empty draft. Recording starts when you press Start.")}</p>
+        <p class="text-xs">{tr("راجع نص التفريغ بعد التسجيل. يبدأ الميكروفون عند الضغط على تشغيل.", "Review the transcription after recording. The microphone starts when you press Start.")}</p>
         <label class="flex gap-2 items-center text-xs">{tr("لغة الإملاء", "Dictation language")}
           <select class={field} value={locale()} disabled={active()} onChange={e => setLocale(e.currentTarget.value)}>
             <option value="ar-SA">العربية</option><option value="en-US">English</option>
@@ -135,7 +141,7 @@ export function OpenChatDictation(props: { composer: ComposerModel }) {
         <Show when={review()}>{result => <>
           <Show when={result().error}>{error => <p role="alert" class="text-xs">{errorText(error())}</p>}</Show>
           <textarea dir="auto" class={field + " min-h-24"} aria-label={tr("نص الإملاء", "Dictated text")} value={result().text} maxLength={12000} onInput={e => dispatch({ type: "edit", text: e.currentTarget.value })} />
-          <button type="button" class={button} disabled={!result().text.trim() || !canInsert()} onClick={insert}>{tr("إدراج في المسودة", "Insert into draft")}</button>
+          <button type="button" class={button} disabled={!result().text.trim() || !canInsert()} onClick={insert}>{"accept" in props ? tr("اعتماد النص", "Use transcription") : tr("إدراج في المسودة", "Insert into draft")}</button>
         </>}</Show>
       </div>
     </DialogBody>

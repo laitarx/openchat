@@ -13,6 +13,8 @@ import { OpenChatSkillAuthor } from "./skill-author"
 import { OpenChatWorkHub } from "./work-hub"
 import { OpenChatArtifactStudio } from "./artifact-studio"
 import { OpenChatMediaModels } from "./media-models"
+import { OpenChatUtilities } from "./utilities"
+import { OpenChatVoiceTurns } from "./voice-turns"
 
 const catalog = [
   { name: "openchat_documents", aliases: ["documents"], en: "Documents & data", ar: "المستندات والبيانات" },
@@ -78,6 +80,9 @@ export function OpenChatTools(props: { directory: () => string | undefined; comp
       <section aria-label={labels().title} class="mt-3 flex flex-col gap-3">
         <p class="text-xs leading-5 text-v2-text-text-muted">{labels().help}</p>
         <div class="flex flex-wrap gap-2"><button type="button" class={button} onClick={() => void dialog.push(() => <OpenChatRecordAudio />)}>{language.locale() === "ar" ? "تسجيل الصوت محليًا" : "Record audio locally"}</button><Show when={props.composer}>{composer => <button type="button" class={button} onClick={() => void dialog.push(() => <OpenChatDictation composer={composer()} />)}>{ar() ? "إملاء محلي" : "On-device dictation"}</button>}</Show></div>
+        <button type="button" class={button + " self-start"} disabled={!props.directory()} onClick={() => void dialog.push(() => <OpenChatVoiceTurns directory={props.directory} />)}>
+          {ar() ? "محادثة صوتية بالتناوب" : "Turn-based voice chat"}
+        </button>
         <section class="rounded-lg border border-v2-border-border-muted p-3 flex flex-col gap-2">
           <span class="text-sm font-medium">{ar() ? "المتصفح والملفات الأصلية" : "Native browser and files"}</span>
           <p class="text-xs">{ar() ? "استخدم متصفح OpenCode المدمج في تطبيق سطح المكتب، وعارض ملفات Word وExcel وPowerPoint من مستعرض الملفات. افتح محادثة أولًا؛ متصفح Playwright MCP اختياري ومنفصل." : "Use OpenCode's native desktop browser and the Word, Excel and PowerPoint viewers in its file browser. Open a conversation first; optional Playwright MCP is separate."}</p>
@@ -86,6 +91,7 @@ export function OpenChatTools(props: { directory: () => string | undefined; comp
             <button type="button" class={button} disabled={!nativeCommand("file", "browse")} onClick={() => nativeCommand("file", "browse")?.run()}>{ar() ? "فتح ملفات Office ومساحة العمل" : "Open Office and workspace files"}</button>
           </div>
         </section>
+        <OpenChatUtilities />
         <OpenChatSkillAuthor directory={props.directory} />
         <OpenChatWorkHub directory={props.directory} />
         <OpenChatArtifactStudio directory={props.directory} />

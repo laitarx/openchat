@@ -1,5 +1,6 @@
 import { createMemo, createSignal, For, Show } from "solid-js"
 import { useLanguage } from "@/runtime/i18n/language"
+import { idleCanvasDrag, transitionCanvasDrag, type CanvasDrag } from "./design-canvas-machine"
 
 type Layer = { kind: "text" | "rect"; x: number; y: number; width: number; height: number; color: string; text: string; centered?: boolean }
 type Design = { background: string; layers: Layer[] }
@@ -58,6 +59,45 @@ export function OpenChatDesignStudio(props: { content: string; disabled: boolean
   const design = createMemo(() => decode(props.content))
   const [selected, setSelected] = createSignal(0)
   const layer = () => design()?.layers[selected()]
+  const [zoom, setZoom] = createSignal(100)
+  const [drag, setDrag] = createSignal<CanvasDrag>(idleCanvasDrag)
+  const dragging = () => drag().status === "dragging"
+  let canvas: SVGSVGElement | undefined
+
+  function point(event: PointerEvent) {
+    const matrix = canvas?.getScreenCTM()
+    if (!matrix) return
+    const result = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse())
+    if (Number.isFinite(result.x) && Number.isFinite(result.y)) return { x: result.x, y: result.y }
+  }
+  function startDrag(event: PointerEvent, index: number, item: Layer) {
+    if (props.disabled || dragging() || event.button !== 0 || !canvas) return
+    const start = point(event)
+    if (!start) return
+    canvas.setPointerCapture(event.pointerId)
+    setSelected(index)
+    setDrag(state => transitionCanvasDrag(state, {
+      type: "start", pointer: event.pointerId, layer: index, source: props.content, start, original: { x: item.x, y: item.y },
+    }))
+    event.preventDefault()
+  }
+  function updateDrag(event: PointerEvent) {
+    if (!dragging()) return
+    const next = point(event)
+    if (next) setDrag(state => transitionCanvasDrag(state, { type: "move", pointer: event.pointerId, point: next }))
+  }
+  function endDrag(event: PointerEvent, apply: boolean) {
+    if (apply) updateDrag(event)
+    const state = drag(), current = design()
+    setDrag(previous => transitionCanvasDrag(previous, { type: "end", pointer: event.pointerId }))
+    if (!apply || state.status !== "dragging" || state.pointer !== event.pointerId ||
+      state.source !== props.content || !current || (state.position.x === state.original.x && state.position.y === state.original.y)) return
+    write({ ...current, layers: current.layers.map((item, i) => i === state.layer ? { ...item, ...state.position } : item) })
+  }
+  function position(item: Layer, index: number) {
+    const state = drag()
+    return state.status === "dragging" && state.layer === index && state.source === props.content ? state.position : item
+  }
 
   function write(next: Design) {
     if (!props.disabled && valid(next)) props.onChange(encode(next))
@@ -94,16 +134,26 @@ export function OpenChatDesignStudio(props: { content: string; disabled: boolean
     <summary class="cursor-pointer text-xs">{tr("استوديو التصميم", "Design Studio")}</summary>
     <Show when={design()} fallback={<p class="text-xs">{tr("يمكن تحرير هذا الملف من محرّر المصدر.", "This file can be edited in the source editor.")}</p>}>{current =>
       <div class="flex flex-col gap-2">
-        <svg viewBox="0 0 800 450" class="w-full rounded" role="img" aria-label={tr("معاينة التصميم", "Design preview")}>
-          <rect width="800" height="450" fill={current().background} />
-          <For each={current().layers}>{item => <Show when={item.kind === "text"} fallback={
-            <rect x={item.x} y={item.y} width={item.width} height={item.height} fill={item.color} />
-          }><text x={item.x} y={item.y} font-size={item.height} text-anchor={item.centered ? "middle" : undefined} fill={item.color}>{item.text}</text></Show>}</For>
-        </svg>
+        <label class="text-xs flex items-center gap-2">{tr("تكبير اللوحة", "Canvas zoom")}
+          <select class={field} disabled={dragging()} value={zoom()} onChange={e => setZoom(Number(e.currentTarget.value))}>
+            <option value={100}>100%</option><option value={150}>150%</option><option value={200}>200%</option>
+          </select>
+        </label>
+        <div class="max-h-96 overflow-auto" dir="ltr">
+          <svg ref={canvas} viewBox="0 0 800 450" style={{ width: zoom() + "%" }} class="block max-w-none rounded" role="img" aria-label={tr("معاينة التصميم", "Design preview")}
+            onPointerMove={updateDrag} onPointerUp={e => endDrag(e, true)} onPointerCancel={e => endDrag(e, false)} onLostPointerCapture={e => endDrag(e, false)}>
+            <rect width="800" height="450" fill={current().background} />
+            <For each={current().layers}>{(item, i) => <g class="touch-none cursor-move" onPointerDown={e => startDrag(e, i(), item)}>
+              <Show when={item.kind === "text"} fallback={
+                <rect x={position(item, i()).x} y={position(item, i()).y} width={item.width} height={item.height} fill={item.color} />
+              }><text x={position(item, i()).x} y={position(item, i()).y} font-size={item.height} text-anchor={item.centered ? "middle" : undefined} fill={item.color}>{item.text}</text></Show>
+            </g>}</For>
+          </svg>
+        </div>
         <div class="flex flex-wrap items-center gap-2">
-          <label class="text-xs">{tr("الخلفية", "Background")} <input type="color" disabled={props.disabled} value={current().background} onInput={e => write({ ...current(), background: e.currentTarget.value })} /></label>
-          <button type="button" class={button} disabled={props.disabled || current().layers.length >= 24} onClick={() => add("text")}>{tr("إضافة نص", "Add text")}</button>
-          <button type="button" class={button} disabled={props.disabled || current().layers.length >= 24} onClick={() => add("rect")}>{tr("إضافة مستطيل", "Add rectangle")}</button>
+          <label class="text-xs">{tr("الخلفية", "Background")} <input type="color" disabled={props.disabled || dragging()} value={current().background} onInput={e => write({ ...current(), background: e.currentTarget.value })} /></label>
+          <button type="button" class={button} disabled={props.disabled || dragging() || current().layers.length >= 24} onClick={() => add("text")}>{tr("إضافة نص", "Add text")}</button>
+          <button type="button" class={button} disabled={props.disabled || dragging() || current().layers.length >= 24} onClick={() => add("rect")}>{tr("إضافة مستطيل", "Add rectangle")}</button>
         </div>
         <label class="text-xs flex gap-2 items-center">{tr("الطبقة", "Layer")}
           <select class={field} value={layer() ? String(selected()) : ""} onChange={e => setSelected(Number(e.currentTarget.value))}>
@@ -111,7 +161,7 @@ export function OpenChatDesignStudio(props: { content: string; disabled: boolean
             <For each={current().layers}>{(item, index) => <option value={index()}>{index() + 1} · {item.kind === "text" ? item.text || tr("نص", "Text") : tr("مستطيل", "Rectangle")}</option>}</For>
           </select>
         </label>
-        <Show when={layer()}>{item => <fieldset disabled={props.disabled} class="flex flex-col gap-2">
+        <Show when={layer()}>{item => <fieldset disabled={props.disabled || dragging()} class="flex flex-col gap-2">
           <Show when={item().kind === "text"}><input class={field} aria-label={tr("النص", "Text")} dir="auto" maxLength={160} value={item().text} onInput={e => modify({ text: e.currentTarget.value })} /></Show>
           <label class="text-xs">{tr("اللون", "Color")} <input type="color" value={item().color} onInput={e => modify({ color: e.currentTarget.value })} /></label>
           <label class="text-xs">X <input type="range" min="0" max="800" value={item().x} onInput={e => modify({ x: e.currentTarget.valueAsNumber })} /></label>

@@ -16,7 +16,7 @@ const MAX_BYTES = 10 * 1024 * 1024
 /** Explicitly configured export tools only. No filesystem access or arbitrary resource URLs. */
 export function downloadKind(server: string, tool: string) {
   if (["openchat_documents", "documents"].includes(server) && tool === "export_document") return "document"
-  if (["openchat_comfyui", "comfyui"].includes(server) && tool === "comfy_download") return "media"
+  if (["openchat_comfyui", "comfyui"].includes(server) && (tool === "comfy_download" || tool === "comfy_convert_image")) return "media"
   if (server === "openchat_speech" && tool === "speak_local") return "media"
 }
 

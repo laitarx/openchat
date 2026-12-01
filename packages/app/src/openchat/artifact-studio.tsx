@@ -3,6 +3,9 @@ import { useServerSDK } from "@/runtime/server/client"
 import { useLanguage } from "@/runtime/i18n/language"
 import { OpenChatOfficeGrid, parseGrid, writeGrid } from "./office-grid"
 import { OpenChatDesignStudio } from "./design-studio"
+import { OpenChatSitePreview } from "./site-preview"
+import { OpenChatFlashcards } from "./flashcards"
+import { OpenChatDashboard } from "./dashboard"
 import { decodeArtifactPackage, encodeArtifactPackage, MAX_ARTIFACT_PACKAGE, validArtifactPath } from "./artifact-package"
 
 const button = "rounded-lg border border-v2-border-border-muted px-3 py-2 text-xs disabled:opacity-50"
@@ -11,6 +14,8 @@ type Item = { id: string; title: string; provider: string; entry: string; time: 
 type Draft = { title: string; entry: string; files: Record<string, string>; id?: string; updated?: number }
 const initial = (): Draft => ({ title: "", entry: "README.md", files: { "README.md": "" } })
 const templates = {
+  dashboard: { entry: "dashboard.json", text: JSON.stringify({ format: "openchat-dashboard-v1", charts: [] }, null, 2) },
+  study: { entry: "flashcards.json", text: JSON.stringify({ format: "openchat-flashcards-v1", cards: [] }, null, 2) },
   document: { entry: "document.md", text: "# Title\n\nWrite the document here.\n" },
   sheet: { entry: "sheet.csv", text: "Item,Amount\nExample,0\n" },
   slides: { entry: "slides.md", text: "# Slide 1\n\n---\n\n# Slide 2\n" },
@@ -30,6 +35,11 @@ export function OpenChatArtifactStudio(props: { directory: () => string | undefi
   const [confirm, setConfirm] = createSignal<"save" | "delete" | "reset" | "revision" | "copy">()
   const [search, setSearch] = createSignal("")
   const [showRevisions, setShowRevisions] = createSignal(false)
+  const [revisionReview, setRevisionReview] = createSignal<{ id: string; title: string; entry: string; files: Record<string, string>; base: Draft }>()
+  const revisions = () => {
+    const id = draft().id
+    return id ? items().filter(item => item.title.startsWith("Revision · " + id + " · ")) : []
+  }
   const [removeFile, setRemoveFile] = createSignal<string>()
   const [dirty, setDirty] = createSignal(false)
   const [importReview, setImportReview] = createSignal<ReturnType<typeof decodeArtifactPackage>>()
@@ -43,7 +53,7 @@ export function OpenChatArtifactStudio(props: { directory: () => string | undefi
     } catch { setStatus(ar() ? "تعذر تفعيل Artifacts" : "Could not enable artifacts") }
     finally { setBusy(false) }
   }
-  createEffect(() => { props.directory(); setItems([]); setDraft(initial()); setFile("README.md"); setDirty(false); setConfirm(undefined); setRemoveFile(undefined); setImportReview(undefined) })
+  createEffect(() => { props.directory(); setItems([]); setDraft(initial()); setFile("README.md"); setDirty(false); setConfirm(undefined); setRemoveFile(undefined); setImportReview(undefined); setRevisionReview(undefined) })
   async function refresh() {
     const directory = props.directory()
     if (!directory || busy()) return
@@ -64,15 +74,42 @@ export function OpenChatArtifactStudio(props: { directory: () => string | undefi
       if (directory !== props.directory() || result.data.info.provider !== "local") return
       const value = result.data
       setDraft({ id: value.info.id, title: value.info.title, entry: value.info.entry, files: value.files, updated: value.info.time.updated })
-      setFile(value.info.entry); setDirty(false); setConfirm(undefined)
+      setFile(value.info.entry); setDirty(false); setConfirm(undefined); setRevisionReview(undefined)
     } catch { setStatus(ar() ? "تعذر فتح الملف" : "Could not open artifact") }
     finally { setBusy(false) }
+  }
+  async function reviewRevision(id: string) {
+    const directory = props.directory()
+    const base = draft()
+    const revision = revisions().find(item => item.id === id)
+    if (!directory || !base.id || !revision || dirty() || busy()) return
+    setBusy(true)
+    setRevisionReview(undefined)
+    try {
+      const { data: value } = await sdk.api.experimental.artifacts.get({ artifactID: revision.id, location: { directory } })
+      if (directory !== props.directory() || draft() !== base) return
+      if (value.info.provider !== "local" || !value.info.title.startsWith("Revision · " + base.id + " · ") ||
+        !Object.hasOwn(value.files, value.info.entry)) throw Error("Invalid revision")
+      setRevisionReview({ id: revision.id, title: value.info.title, entry: value.info.entry, files: value.files, base })
+    } catch {
+      if (directory === props.directory()) setStatus(ar() ? "تعذّر تحميل الإصدار" : "Could not load revision")
+    } finally { setBusy(false) }
+  }
+  function applyRevision() {
+    const revision = revisionReview()
+    if (!revision || revision.base !== draft() || dirty() || busy()) return
+    setDraft({ ...revision.base, entry: revision.entry, files: revision.files })
+    setFile(revision.entry)
+    setDirty(true)
+    setConfirm(undefined)
+    setRevisionReview(undefined)
+    setStatus(ar() ? "استُعيد الإصدار في المسودة. احفظ لاعتماد التغيير." : "Revision restored to the draft. Save to apply it.")
   }
   async function commit() {
     const directory = props.directory(), value = draft(), action = confirm()
     if (!directory || busy() || !action) return
     setConfirm(undefined)
-    if (action === "reset") { setDraft(initial()); setFile("README.md"); setDirty(false); return }
+    if (action === "reset") { setRevisionReview(undefined); setDraft(initial()); setFile("README.md"); setDirty(false); return }
     setBusy(true)
     try {
       if (value.id && action !== "copy" && action !== "revision") {
@@ -163,7 +200,7 @@ export function OpenChatArtifactStudio(props: { directory: () => string | undefi
   return <details class="rounded-lg border border-v2-border-border-muted p-3">
     <summary class="cursor-pointer text-sm font-medium">Artifacts · Design · Office</summary>
     <div class="mt-2 flex flex-col gap-2">
-      <p class="text-xs">{ar() ? "مكتبة ملفات نصية محلية على الخادم، مع قوالب مستندات وجداول وعروض وتصميم SVG ومواقع. محرر مصدر، وليس محرر Office أصليًا. المعاينة نصية فقط ولا تشغّل الكود." : "Local server text-artifact library with document, CSV, slide, SVG and site templates. Source editor, not native Office editing. Preview is text-only; code is not executed."}</p>
+      <p class="text-xs">{ar() ? "مكتبة ملفات نصية محلية على الخادم، مع قوالب مستندات وجداول وعروض وتصميم SVG ومواقع. تدعم معاينة الصفحات HTML وCSS المحليين." : "Local server text-artifact library with document, CSV, slide, SVG and site templates. Page previews support local HTML and CSS."}</p>
       <div class="flex flex-wrap gap-2"><button class={button} type="button" disabled={busy()} onClick={() => setEnableReview(true)}>{ar() ? "تفعيل مكتبة Artifacts على الخادم" : "Enable server artifact library"}</button><Show when={enableReview()}><p class="text-xs">{ar() ? "سيُحفظ الإعداد لجميع مشاريع هذا الخادم. سيظل اختيار المزود والصلاحيات تحت تحكم المحرك." : "This setting applies to all server projects. Provider choice and permissions remain controlled by the engine."}</p><button class={button} type="button" disabled={busy()} onClick={() => void enableArtifacts()}>{ar() ? "تأكيد التفعيل" : "Confirm enable"}</button><button class={button} type="button" onClick={() => setEnableReview(false)}>{ar() ? "إلغاء" : "Cancel"}</button></Show></div>
       <div class="flex flex-wrap gap-2"><button class={button} type="button" disabled={busy()} onClick={() => void refresh()}>{ar() ? "تحميل المكتبة" : "Load library"}</button><For each={Object.keys(templates) as (keyof typeof templates)[]}>{kind => <button class={button} type="button" disabled={busy() || dirty()} onClick={() => template(kind)}>{kind}</button>}</For></div>
       <div class="flex flex-col gap-2 rounded-lg border border-v2-border-border-muted p-2">
@@ -173,6 +210,21 @@ export function OpenChatArtifactStudio(props: { directory: () => string | undefi
       </div>
       <input class={field} value={search()} onInput={e => setSearch(e.currentTarget.value)} placeholder={ar() ? "البحث في المكتبة" : "Search library"} /><label class="text-xs flex items-center gap-2"><input type="checkbox" checked={showRevisions()} onChange={e => setShowRevisions(e.currentTarget.checked)} />{ar() ? "عرض الإصدارات المحفوظة" : "Show saved revisions"}</label>
       <For each={items().filter(i => (showRevisions() || !i.title.startsWith("Revision · ")) && i.title.toLowerCase().includes(search().trim().toLowerCase()))}>{item => <button type="button" class={button} disabled={dirty() || busy()} onClick={() => void load(item)}><bdi>{item.title}</bdi></button>}</For>
+      <Show when={revisions().length > 0 && !dirty()}>
+        <div class="flex flex-col gap-2 rounded border border-v2-border-border-muted p-2 text-xs">
+          <label>{ar() ? "استعادة إصدار إلى المسودة" : "Restore a revision to the draft"}
+            <select class={field} value={revisionReview()?.id ?? ""} disabled={busy()} onChange={e => { if (e.currentTarget.value) void reviewRevision(e.currentTarget.value) }}>
+              <option value="" disabled>{ar() ? "اختر إصدارًا" : "Choose a revision"}</option>
+              <For each={revisions()}>{item => <option value={item.id}>{item.title}</option>}</For>
+            </select>
+          </label>
+          <Show when={revisionReview()}>{revision => <div class="flex flex-wrap items-center gap-2">
+            <bdi>{revision().entry}</bdi><span>{Object.keys(revision().files).length} {ar() ? "ملفات" : "files"}</span>
+            <button type="button" class={button} disabled={busy()} onClick={applyRevision}>{ar() ? "استعادة إلى المسودة" : "Restore to draft"}</button>
+            <button type="button" class={button} onClick={() => setRevisionReview(undefined)}>{ar() ? "إلغاء" : "Cancel"}</button>
+          </div>}</Show>
+        </div>
+      </Show>
       <input disabled={busy()} class={field} maxLength={120} value={draft().title} onInput={e => { setDraft(v => ({ ...v, title: e.currentTarget.value })); setDirty(true) }} placeholder={ar() ? "العنوان" : "Title"} />
       <select class={field} value={file()} onChange={e => setFile(e.currentTarget.value)}><For each={Object.keys(draft().files)}>{name => <option value={name} selected={file() === name}>{name}</option>}</For></select>
       <label class="text-xs">{ar() ? "إرفاق ملف نصي UTF-8 بالمشروع" : "Import UTF-8 text file into project"}<input class={field} type="file" disabled={busy()} onChange={e=>{ const file=e.currentTarget.files?.[0]; e.currentTarget.value=""; void addTextFile(file) }} /></label>
@@ -182,9 +234,18 @@ export function OpenChatArtifactStudio(props: { directory: () => string | undefi
         <button type="button" class={button} disabled={busy() || file() === draft().entry} onClick={() => setRemoveFile(file())}>{ar() ? "حذف الملف من المسودة" : "Remove file from draft"}</button>
         <Show when={removeFile()}>{name => <><button type="button" class={button} disabled={busy()} onClick={() => { if (name() !== draft().entry) { const files = { ...draft().files }; delete files[name()]; setDraft(v => ({ ...v, files })); setFile(draft().entry); setDirty(true) } setRemoveFile(undefined) }}>{ar() ? "تأكيد الحذف" : "Confirm removal"} · {name()}</button><button type="button" class={button} onClick={() => setRemoveFile(undefined)}>{ar() ? "إلغاء" : "Cancel"}</button></>}</Show>
       </div>
+      <Show when={file().split("/").at(-1) === "dashboard.json"}>
+        <OpenChatDashboard source={draft().files[file()] ?? ""} />
+      </Show>
+      <Show keyed when={file().split("/").at(-1) === "flashcards.json" ? file() : undefined}>
+        {name => <OpenChatFlashcards content={draft().files[name] ?? ""} disabled={busy()} onChange={updateContent} />}
+      </Show>
       <OpenChatOfficeGrid filename={file()} content={draft().files[file()] ?? ""} disabled={busy()} onChange={updateContent} />
       <Show when={file().toLowerCase().endsWith(".svg")}>
         <OpenChatDesignStudio content={draft().files[file()] ?? ""} disabled={busy()} onChange={updateContent} />
+      </Show>
+      <Show when={/\.html?$/i.test(file())}>
+        <OpenChatSitePreview filename={file()} files={draft().files} />
       </Show>
       <textarea disabled={busy()} class={field + " font-mono min-h-40"} dir="auto" maxLength={200000} value={draft().files[file()] ?? ""} onInput={e => { const text = e.currentTarget.value; setDraft(v => ({ ...v, files: { ...v.files, [file()]: text } })); setDirty(true) }} />
       <details><summary class="cursor-pointer text-xs">{ar() ? "معاينة نصية آمنة" : "Safe text preview"}</summary><pre class="max-h-64 overflow-auto whitespace-pre-wrap break-words text-xs">{draft().files[file()]}</pre></details>

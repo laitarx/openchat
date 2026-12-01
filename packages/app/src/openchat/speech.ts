@@ -66,6 +66,9 @@ export function useOpenChatSpeech(input: {
   onCleanup(stop)
 
   return {
+    read,
+    stop,
+    playing,
     commands: (): CommandOption[] => [
       {
         id: "openchat.readAloud",

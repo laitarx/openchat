@@ -262,6 +262,57 @@ DOWNLOAD_MIMES = {
 
 
 @mcp.tool(structured_output=False)
+def comfy_convert_image(prompt_id: str, node_id: str, index: int = 0, output: str = "png",
+                        width: int | None = None, height: int | None = None,
+                        crop: list[int] | None = None, confirmed: bool = False) -> list[EmbeddedResource]:
+    """After approval, crop, proportionally resize or convert a saved still image from this bridge and attach it.
+
+    Crop is [left, top, right, bottom] in display-oriented pixels. Width and height are maximum bounds.
+    """
+    if not confirmed:
+        raise ValueError("Ask for approval before editing and attaching this image")
+    if output not in {"png", "jpg", "webp"} or any(size is not None and not 1 <= size <= 4096 for size in (width, height)):
+        raise ValueError("Choose PNG, JPG or WebP and bounds up to 4096 pixels")
+    if crop is not None and len(crop) != 4:
+        raise ValueError("Crop must contain left, top, right and bottom")
+    entry = media_entry(prompt_id, node_id, index, "images")
+    if Path(entry["filename"]).suffix.lower() not in IMAGE_EXTENSIONS:
+        raise ValueError("Conversion supports saved PNG, JPEG and WebP still images")
+    from PIL import Image as PILImage, ImageOps
+    data = fetch_media(entry)
+    buffer = io.BytesIO()
+    with PILImage.open(io.BytesIO(data)) as original:
+        if getattr(original, "n_frames", 1) != 1:
+            raise ValueError("Choose a single-frame image")
+        image = ImageOps.exif_transpose(original).convert("RGBA")
+        if crop is not None:
+            left, top, right, bottom = crop
+            if not (0 <= left < right <= image.width and 0 <= top < bottom <= image.height):
+                raise ValueError("Crop lies outside the image")
+            image = image.crop((left, top, right, bottom))
+        if width is not None or height is not None:
+            image.thumbnail((width or image.width, height or image.height), PILImage.Resampling.LANCZOS)
+        # Drop source metadata when attaching the derivative.
+        image.info.clear()
+        if output == "jpg":
+            background = PILImage.new("RGB", image.size, "white")
+            background.paste(image, mask=image.getchannel("A"))
+            background.save(buffer, format="JPEG", quality=90)
+        elif output == "webp":
+            image.save(buffer, format="WEBP", quality=90)
+        else:
+            image.save(buffer, format="PNG")
+    if buffer.tell() > 10 * 1024 * 1024:
+        raise ValueError("Converted image exceeds 10 MiB; choose smaller bounds")
+    name = f"converted-{prompt_id[:32]}-{index}.{output}"
+    return [EmbeddedResource(type="resource", resource=BlobResourceContents(
+        uri="openchat-download://media/" + quote(name, safe=""),
+        mimeType=DOWNLOAD_MIMES["." + output],
+        blob=base64.b64encode(buffer.getvalue()).decode("ascii"),
+    ))]
+
+
+@mcp.tool(structured_output=False)
 def comfy_download(prompt_id: str, node_id: str, index: int = 0, kind: str = "images",
                    confirmed: bool = False) -> list[EmbeddedResource]:
     """After user approval, attach one generated image/video (up to 10 MiB) for private conversation-file preview and download. No local file is overwritten. The OpenChat server keeps a temporary copy for seven days; ask for explicit approval first."""

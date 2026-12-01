@@ -76,9 +76,7 @@ def list_documents() -> list[dict]:
     return results
 
 
-@mcp.tool()
-def read_document(name: str, offset: int = 0, limit: int = 12000) -> dict:
-    """Extract text from a local file. PDF/PPTX excerpts identify pages/slides. No OCR."""
+def extract_document(name: str) -> str:
     path = file_path(name)
     ext = path.suffix.lower()
     sections: list[str] = []
@@ -133,11 +131,87 @@ def read_document(name: str, offset: int = 0, limit: int = 12000) -> dict:
                     sections.append(shape.text)
                 if shape.has_table:
                     sections.extend("\t".join(c.text for c in row.cells) for row in shape.table.rows)
-    text = "\n".join(sections)
+    return "\n".join(sections)
+
+
+@mcp.tool()
+def read_document(name: str, offset: int = 0, limit: int = 12000) -> dict:
+    """Extract text from a local file. PDF/PPTX excerpts identify pages/slides. No OCR."""
+    text = extract_document(name)
     result = bounded(text[:MAX_TEXT], offset, limit)
     result.update({"file": name, "truncated_at_extraction_cap": len(text) > MAX_TEXT,
                    "notes": "Text only; layout, charts, images, formulas and scanned pages may not be represented. XLSX uses cached values and bounded rows/sheets."})
     return result
+
+
+@mcp.tool()
+def search_documents(names: list[str], query: str, limit: int = 20, confirmed: bool = False) -> dict:
+    """Find literal text in explicitly selected files. Results carry a filename and extraction offsets for read_document."""
+    if not confirmed:
+        raise ValueError("Ask the user to approve searching the selected documents first")
+    query = query.strip()
+    if not 1 <= len(names) <= 8 or len(set(names)) != len(names) or not 2 <= len(query) <= 120 or not 1 <= limit <= 40:
+        raise ValueError("Choose one to eight files and a bounded search term")
+    for name in names:
+        file_path(name)
+    pattern = re.compile(re.escape(query), re.IGNORECASE)
+    results = []
+    skipped = []
+    for name in names:
+        try:
+            text = extract_document(name)[:MAX_TEXT]
+        except (ValueError, OSError, zipfile.BadZipFile):
+            skipped.append(name)
+            continue
+        for match in pattern.finditer(text):
+            if len(results) >= limit:
+                return {"matches": results, "skipped": skipped, "limited": True}
+            start = max(0, match.start() - 100)
+            end = min(len(text), match.end() + 100)
+            results.append({"file": name, "offset": start, "end": end,
+                            "match_offset": match.start(), "excerpt": text[start:end]})
+    return {"matches": results, "skipped": skipped, "limited": False}
+
+
+@mcp.tool()
+def inspect_sqlite(name: str, confirmed: bool = False) -> dict:
+    """Inspect table and column names in one approved local SQLite database."""
+    if not confirmed:
+        raise ValueError("Ask the user to approve inspecting the selected database first")
+    from sqlite_read import inspect
+    return inspect(file_path(name, allowed={".db", ".sqlite", ".sqlite3"}))
+
+
+@mcp.tool()
+def query_sqlite(name: str, sql: str, max_rows: int = 30, confirmed: bool = False) -> dict:
+    """Run one reviewed read-only SELECT on an approved local SQLite database. Show the exact SQL and ask approval first."""
+    if not confirmed:
+        raise ValueError("Ask the user to approve the database and exact SQL first")
+    from sqlite_read import run
+    return run(file_path(name, allowed={".db", ".sqlite", ".sqlite3"}), sql, max_rows)
+
+
+@mcp.tool()
+def query_sqlite_chart(name: str, sql: str, title: str, confirmed: bool = False) -> dict:
+    """Run approved read-only SQL returning label and value columns, then build openchat-chart data."""
+    if not confirmed:
+        raise ValueError("Ask the user to approve the database and exact SQL first")
+    if not title.strip() or len(title) > 150:
+        raise ValueError("Choose a chart title up to 150 characters")
+    from sqlite_read import run
+    values = run(file_path(name, allowed={".db", ".sqlite", ".sqlite3"}), sql, 30)
+    if values["columns"] != ["label", "value"] or not values["rows"] or values["truncated"]:
+        raise ValueError("Return one to 30 complete rows with columns named label and value")
+    chart = []
+    seen = set()
+    for label, value in values["rows"]:
+        if not isinstance(label, str) or not label.strip() or len(label) > 120 or label in seen:
+            raise ValueError("Use unique nonempty chart labels up to 120 characters")
+        if type(value) not in {int, float} or not -1e15 <= value <= 1e15:
+            raise ValueError("Every chart value must be a bounded number")
+        seen.add(label)
+        chart.append({"label": label, "value": value})
+    return {"file": name, "chart": {"title": title.strip(), "data": chart}}
 
 
 @mcp.tool()

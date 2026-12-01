@@ -1,4 +1,4 @@
-import { For, Show } from "solid-js"
+import { createSignal, For, Show } from "solid-js"
 import { createStore } from "solid-js/store"
 import { Schema } from "effect"
 import { uuid } from "@opencode/util/uuid"
@@ -12,6 +12,17 @@ import { insertNote, MAX_NOTE_LENGTH } from "./context"
 const Profile = Persistence.struct({ id: Schema.String, name: Schema.String, instructions: Schema.String })
 const Profiles = Persistence.struct({ items: Persistence.array(Profile) })
 const MAX_PROFILES = 20
+const profileFormat = "openchat-assistant-v1"
+const styleTemplates = {
+  clear: {
+    ar: { name: "أسلوب واضح ومختصر", instructions: "ابدأ بالجواب العملي. استخدم لغة واضحة وفقرات قصيرة واذكر الافتراضات التي تؤثر على النتيجة." },
+    en: { name: "Clear and concise", instructions: "Start with the practical answer. Use clear language and short paragraphs. Name assumptions that affect the result." },
+  },
+  editor: {
+    ar: { name: "محرر يحافظ على صوت الكاتب", instructions: "حافظ على صوت الكاتب ومعنى النص. عدّل فقط ما يحتاج إلى تحسين ووضّح التغييرات المؤثرة." },
+    en: { name: "Voice-preserving editor", instructions: "Preserve the author's voice and meaning. Edit what needs improvement and explain material changes." },
+  },
+}
 const labels = {
   en: { title: "Custom assistants", help: "Project-local instruction presets. Selecting or saving an assistant does not send a request, change tools, or grant permissions.", choose: "Choose assistant", fresh: "New assistant", name: "Assistant name", instructions: "Assistant instructions", save: "Save assistant", remove: "Delete assistant", insert: "Insert assistant into draft", limit: "Use a unique name and nonempty instructions; up to 20 assistants.", loading: "Loading assistants…" },
   ar: { title: "المساعدون المخصصون", help: "تعليمات محفوظة لهذا المشروع فقط. اختيار المساعد أو حفظه لا يرسل طلبًا ولا يغيّر الأدوات أو يمنح صلاحيات.", choose: "اختر مساعدًا", fresh: "مساعد جديد", name: "اسم المساعد", instructions: "تعليمات المساعد", save: "حفظ المساعد", remove: "حذف المساعد", insert: "إدراج المساعد في المسودة", limit: "استخدم اسمًا فريدًا وتعليمات غير فارغة؛ الحد 20 مساعدًا.", loading: "جارٍ تحميل المساعدين…" },
@@ -29,6 +40,11 @@ export function OpenChatProfiles(props: {
   const copy = () => labels[language.locale() === "ar" ? "ar" : "en"]
   const [profiles, setProfiles, , ready] = persisted(props.target, Profiles, { items: [] })
   const [draft, setDraft] = createStore({ id: "", name: "", instructions: "" })
+  const [transfer, setTransfer] = createSignal("")
+  const [transferStatus, setTransferStatus] = createSignal("")
+  const ar = () => language.locale() === "ar"
+  const tr = (arabic: string, english: string) => ar() ? arabic : english
+  const draftEmpty = () => !draft.id && !draft.name && !draft.instructions
   const selected = () => profiles.items.find((item) => item.id === draft.id)
   const valid = () =>
     !!draft.name.trim() && draft.name.trim().length <= 80 && !!draft.instructions.trim() &&
@@ -54,6 +70,28 @@ export function OpenChatProfiles(props: {
     if (!ready() || !item) return
     setProfiles("items", profiles.items.filter((old) => old.id !== item.id).map((old) => ({ ...old })))
     choose("")
+  }
+  function exportProfile() {
+    const profile = selected()
+    if (!profile) return
+    setTransfer(JSON.stringify({ format: profileFormat, name: profile.name, instructions: profile.instructions }, null, 2))
+    setTransferStatus(tr("النسخة جاهزة للنسخ.", "The export is ready to copy."))
+  }
+  function importProfile() {
+    if (!draftEmpty()) return
+    const source = transfer()
+    if (source.length > MAX_NOTE_LENGTH * 6 + 256) return
+    try {
+      const value = JSON.parse(source)
+      if (value?.format !== profileFormat || typeof value.name !== "string" || !value.name.trim() ||
+        value.name.length > 80 || typeof value.instructions !== "string" || !value.instructions.trim() ||
+        value.instructions.length > MAX_NOTE_LENGTH) throw Error("Invalid profile")
+      setDraft({ id: "", name: value.name.trim(), instructions: value.instructions })
+      setTransferStatus(tr("راجع المسودة ثم احفظها.", "Review the draft and save it."))
+    } catch { setTransferStatus(tr("ملف المساعد غير صالح.", "Invalid assistant export.")) }
+  }
+  function chooseStyle(style: keyof typeof styleTemplates) {
+    if (draftEmpty()) setDraft({ id: "", ...styleTemplates[style][ar() ? "ar" : "en"] })
   }
   function insert() {
     const item = selected()
@@ -90,6 +128,22 @@ export function OpenChatProfiles(props: {
             <button type="button" class={button} disabled={!selected()} onClick={remove}>{copy().remove}</button>
             <button type="button" class={button} disabled={!canInsert()} onClick={insert}>{copy().insert}</button>
           </div>
+          <details class="rounded border border-v2-border-border-muted p-2">
+            <summary class="cursor-pointer text-xs">{tr("قوالب الأسلوب ونقل المساعد", "Writing styles and assistant transfer")}</summary>
+            <div class="mt-2 flex flex-col gap-2">
+              <div class="flex flex-wrap gap-2">
+                <button type="button" class={button} disabled={!draftEmpty()} onClick={() => chooseStyle("clear")}>{tr("واضح ومختصر", "Clear and concise")}</button>
+                <button type="button" class={button} disabled={!draftEmpty()} onClick={() => chooseStyle("editor")}>{tr("تحرير يحافظ على الأسلوب", "Preserve the author's voice")}</button>
+              </div>
+              <textarea dir="auto" class={field} rows={4} maxLength={MAX_NOTE_LENGTH * 6 + 256}
+                aria-label={tr("حزمة المساعد", "Assistant export")} value={transfer()} onInput={e => setTransfer(e.currentTarget.value)} />
+              <div class="flex flex-wrap gap-2">
+                <button type="button" class={button} disabled={!selected()} onClick={exportProfile}>{tr("تصدير المساعد", "Export assistant")}</button>
+                <button type="button" class={button} disabled={!draftEmpty() || !transfer().trim()} onClick={importProfile}>{tr("استيراد إلى مسودة", "Import into draft")}</button>
+              </div>
+              <p class="text-xs" role="status">{transferStatus()}</p>
+            </div>
+          </details>
           <p class="text-xs text-v2-text-text-muted">{copy().limit} · {profiles.items.length}/{MAX_PROFILES}</p>
         </Show>
       </div>
