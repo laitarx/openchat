@@ -90,4 +90,16 @@ Subsequent implementation adds consent-gated local PCM signal inspection, an exa
 
 - Three Arabic clips captured in OpenChat on a physical `LCS_USB_AUDIO` microphone produced 3 word errors over 29 reference words with `large-v3` through the local CUDA MCP bridge. Standard, careful and unfiltered modes tied. Signal and timing measurements are in the [speech integration notes](integrations/speech/README.md#windows-field-measurements).
 - OpenChat read an Arabic reply from local SmolLM2 using Microsoft Naayf in Chrome. Playback stopped after the in-app Stop reading aloud command and when switching to another conversation. Replay completed normally. Observed stop times were 13 ms and 30 ms, respectively.
-- One Conversation files library contained an eSpeak NG WAV, two PNGs and an H.264 MP4. Chrome rendered both PNGs, played the WAV and MP4, and stopped the WAV when the video preview replaced it. Every downloaded file matched the source bytes. The image and video fixtures came from a local ComfyUI API fixture. Windows generation, editing and video inference using ComfyUI remain open. The verified floor remains **24/100**.
+- One Conversation files library contained an eSpeak NG WAV, two PNGs and an H.264 MP4. Chrome rendered both PNGs, played the WAV and MP4, and stopped the WAV when the video preview replaced it. Every downloaded file matched the source bytes. The image and video fixtures came from a local ComfyUI API fixture.
+
+### Native ComfyUI media on Windows
+
+An isolated OpenChat build at `0426d84` submitted three approved workflows to ComfyUI 0.46.0 at `a277b5b` running locally on the CPU. The OpenChat Conversation files library rendered the two PNGs, played the MP4 and downloaded all three with SHA-256 hashes matching the ComfyUI outputs. The edit inverted the first PNG with a maximum difference of one 8-bit color level from the expected inversion. The two-second MP4 decoded as 12 distinct H.264 frames.
+
+| Approved workflow | Verified output | ComfyUI execution |
+| --- | --- | ---: |
+| Composite a test image | PNG, 384 × 256 | 0.071 s |
+| Load and invert that image | PNG, 384 × 256 | 0.023 s |
+| Composite and encode a 12-frame animation | H.264 MP4, 320 × 240 | 0.071 s |
+
+These workflows used built-in image and video nodes. Model-based generation and editing, AnimateDiff inference and peak VRAM on the RTX 3060 Ti remain open. The verified floor remains **24/100**.
