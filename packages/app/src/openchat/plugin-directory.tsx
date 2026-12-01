@@ -55,6 +55,38 @@ export function OpenChatPluginDirectory(props: { directory: () => string | undef
       showToast({ variant: "error", title: ar() ? "تعذر التغيير؛ الإعداد ليس عامًا أو تغير منذ المراجعة" : "Change refused; configuration is not global or changed since review" })
     } finally { setPending(undefined); await loadSaved() }
   }
+  type Account = { id: string; integrationID: string; integration: string; label: string; method: string }
+  const [accounts, setAccounts] = createSignal<Account[]>([])
+  const [accountDirectory, setAccountDirectory] = createSignal<string>()
+  const [revoke, setRevoke] = createSignal<Account>()
+  async function loadAccounts() {
+    const directory = props.directory()
+    if (!directory || pending()) return
+    setPending("accounts"); setAccounts([]); setRevoke(undefined); setAccountDirectory(undefined)
+    try {
+      const servers = await sdk.api.mcp.list({ location: { directory } })
+      const ids = new Set(servers.data.map(s => s.integrationID).filter(Boolean))
+      const list = await sdk.api.integration.list({ location: { directory } })
+      if (directory !== props.directory()) return
+      setAccounts(list.data.filter(i => ids.has(i.id)).flatMap(i => i.connections.flatMap(c => c.type === "credential" ? [{ id: c.id, integrationID: i.id, integration: i.name, label: c.label, method: c.method }] : [])))
+      setAccountDirectory(directory)
+    } catch { showToast({ variant: "error", title: ar() ? "تعذر تحميل الحسابات" : "Could not load accounts" }) }
+    finally { setPending(undefined) }
+  }
+  async function removeAccount() {
+    const target = revoke(), directory = props.directory()
+    if (!target || !directory || directory !== accountDirectory() || pending()) return
+    setPending(target.id)
+    try {
+      const integration = await sdk.api.integration.get({ integrationID: target.integrationID, location: { directory } })
+      if (directory !== props.directory() || !integration.data.connections.some(c => c.type === "credential" && c.id === target.id && c.label === target.label)) throw Error("Connection changed")
+      await sdk.api.credential.remove({ credentialID: target.id })
+      setRevoke(undefined)
+      showToast({ title: ar() ? "طُلب فصل الحساب عبر المحرك؛ تحقق أيضًا من تفويض المزود" : "Account removal requested through engine; also check provider authorization" })
+      props.onAdded()
+    } catch { showToast({ variant: "error", title: ar() ? "تعذر فصل الحساب" : "Could not remove account" }) }
+    finally { setPending(undefined); await loadAccounts() }
+  }
   const [query, setQuery] = createSignal("")
   const [customName, setCustomName] = createSignal("")
   const [customUrl, setCustomUrl] = createSignal("")
@@ -139,6 +171,14 @@ export function OpenChatPluginDirectory(props: { directory: () => string | undef
             </Show>
           </div>
         </details>
+        <details class="rounded-lg border border-v2-border-border-muted p-2"><summary class="cursor-pointer text-xs font-medium">{ar() ? "حسابات الإضافات وتفويضاتها" : "Plugin accounts and authorizations"}</summary>
+          <div class="mt-2 flex flex-col gap-2 text-xs"><p>{ar() ? "يعرض أسماء الحسابات فقط؛ فصل الحساب قد يؤثر في جميع مشاريع الخادم. لا يعرض مفاتيح الدخول." : "Only account labels are shown. Removing an account may affect all server projects. Secrets are not displayed."}</p>
+            <button type="button" class={button} disabled={!!pending() || !props.directory()} onClick={() => void loadAccounts()}>{ar() ? "تحميل الحسابات المرتبطة" : "Load connected accounts"}</button>
+            <Show when={accountDirectory() && accountDirectory() === props.directory()}>
+              <For each={accounts()} fallback={<p>{ar() ? "لا توجد حسابات محفوظة ظاهرة" : "No saved accounts shown"}</p>}>{account => <div class="flex flex-wrap gap-2 items-center"><bdi>{account.integration} · {account.label} · {account.method}</bdi><button type="button" class={button} disabled={!!pending()} onClick={() => setRevoke(account)}>{ar() ? "فصل الحساب" : "Remove account"}</button></div>}</For>
+              <Show when={revoke()}>{target => <div class="rounded-lg border border-v2-border-border-muted p-2"><p>{ar() ? "تأكيد حذف بيانات الاعتماد لهذا الحساب من الخادم. راجع المزود لإلغاء التفويض المتبقي." : "Confirm removal of this account credential from the server. Check the provider for remaining authorization."} <bdi>{target().integration} / {target().label}</bdi></p><div class="flex gap-2"><button type="button" class={button} disabled={!!pending()} onClick={() => void removeAccount()}>{ar() ? "تأكيد الفصل" : "Confirm removal"}</button><button type="button" class={button} onClick={() => setRevoke(undefined)}>{ar() ? "إلغاء" : "Cancel"}</button></div></div>}</Show>
+            </Show>
+          </div></details>
         <Show when={review()}>{(target) => (
           <section class="rounded-lg border border-v2-border-border-muted p-2 text-xs flex flex-col gap-2">
             <p>{ar() ? "مراجعة إضافة مؤقتة معطّلة. لا تُمنح صلاحيات أو يُربط حساب تلقائيًا. الإضافة المؤقتة قد تختفي بعد إعادة التشغيل. الحفظ الدائم يكتب إعداد الخادم لجميع مشاريعه، معطّلًا." : "Review disabled runtime addition. No permissions or account link are granted automatically. Temporary registration may disappear after restart. Global save writes the server's configuration for all its projects, still disabled."}</p>

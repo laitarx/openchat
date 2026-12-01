@@ -77,3 +77,5 @@ Do not collapse these rows into a misleading 100% completion number. The current
 - Added separate persisted provider image/video selections, explicit reviewed generation via native APIs, downloadable bounded media preview and persisted last video job ID. No provider fallback, no change to existing local ComfyUI MCP, no live verification yet.
 
 - Added instruction-only manifest import, discovered skill content review, copy-to-draft, and exact-match global removal with path/link/additional-file protections. Removal deliberately rejects arbitrary third-party skill packages. No manual acceptance run.
+
+- Work now identifies persistent tasks through session metadata, reads actual active state and permission request count, links to the original conversation, reads recent assistant text and queues explicitly reviewed continuation using the same available model. Plugin account labels use native integration metadata; explicit credential removal calls the engine's existing removal path, not a custom token store. Provider-side revocation may be unsupported and must be checked separately.

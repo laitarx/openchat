@@ -3,6 +3,8 @@ import { Schema } from "effect"
 import { Persistence } from "@/runtime/persistence/schema"
 import { Persist, persisted } from "@/runtime/persistence/storage"
 import { useServerSDK } from "@/runtime/server/client"
+import { useServer } from "@/runtime/server/current"
+import { useTabs } from "@/shell/tabs/tabs"
 import { useLanguage } from "@/runtime/i18n/language"
 import { taskIDs, taskModelAvailable, taskStarter, type TaskID } from "./task-models"
 
@@ -11,10 +13,12 @@ const Presets = Persistence.struct({ items: Persistence.array(Entry) })
 const button = "rounded-lg border border-v2-border-border-muted px-3 py-2 text-xs disabled:opacity-50"
 const field = "w-full rounded-lg border border-v2-border-border-muted bg-v2-background-bg-base p-2 text-sm"
 type Job = { id: string; sessionID: string; kind: string; status: string; title?: string }
-type Run = { id: string; title: string; outcome?: string; time: { updated: number } }
+type Run = { id: string; title: string; outcome?: string; time: { updated: number }; running: boolean; approvals: number; model?: { id: string; providerID: string } }
 
 export function OpenChatWorkHub(props: { directory: () => string | undefined }) {
   const sdk = useServerSDK()
+  const server = useServer()
+  const tabs = useTabs()
   const language = useLanguage()
   const ar = () => language.locale() === "ar"
   const [presets, , , ready] = persisted({ ...Persist.serverGlobal(sdk.scope, "openchat.task-models.v1"), sync: true, syncAcrossViews: true }, Presets, { items: [] })
@@ -25,6 +29,38 @@ export function OpenChatWorkHub(props: { directory: () => string | undefined }) 
   const [status, setStatus] = createSignal("")
   const [runs, setRuns] = createSignal<Run[]>([])
   const [jobs, setJobs] = createSignal<Job[]>([])
+  const [continueRun, setContinueRun] = createSignal<Run>()
+  const [followup, setFollowup] = createSignal("")
+  const [report, setReport] = createSignal<{ id: string; text: string }>()
+  async function readReport(run: Run) {
+    const directory = props.directory()
+    if (!directory || busy()) return
+    setBusy(true)
+    try {
+      const session = await sdk.api.session.get({ sessionID: run.id })
+      if (session.location.directory !== directory || directory !== props.directory()) throw Error("Workspace changed")
+      const messages = await sdk.api.message.list({ sessionID: run.id, limit: 20, order: "desc", type: "assistant" })
+      if (directory !== props.directory()) return
+      const text = messages.data.filter(m => m.type === "assistant").flatMap(m => m.content.filter(p => p.type === "text").map(p => p.text)).join("\n\n").slice(0, 24000)
+      setReport({ id: run.id, text })
+    } catch { setStatus(ar() ? "تعذر قراءة سجل المهمة" : "Could not read task report") }
+    finally { setBusy(false) }
+  }
+  async function resume() {
+    const run = continueRun(), directory = props.directory(), text = followup().trim()
+    if (!run || !directory || !text || !run.model || busy()) return
+    setBusy(true)
+    try {
+      const session = await sdk.api.session.get({ sessionID: run.id })
+      if (session.location.directory !== directory || directory !== props.directory() || session.model?.id !== run.model.id || session.model?.providerID !== run.model.providerID) throw Error("Task or model changed")
+      const catalog = await sdk.api.model.list({ location: { directory }, types: ["chat"] })
+      if (!catalog.data.some(m => m.enabled && m.id === run.model!.id && m.providerID === run.model!.providerID) || directory !== props.directory()) throw Error("Model unavailable")
+      await sdk.api.session.prompt({ sessionID: run.id, text, delivery: "queue", resume: true })
+      setContinueRun(undefined); setFollowup("")
+      setStatus(ar() ? "أُضيفت رسالة الاستئناف إلى المهمة نفسها" : "Continuation queued in the same task")
+    } catch { setStatus(ar() ? "تعذر الاستئناف دون تغيير النموذج" : "Could not continue without changing the model") }
+    finally { setBusy(false); void refresh() }
+  }
   const [review, setReview] = createSignal<{ directory: string; providerID: string; modelID: string }>()
   const [stop, setStop] = createSignal<{ id: string; job: boolean }>()
   const preferred = () => presets.items.find(item => item.task === task())
@@ -36,17 +72,17 @@ export function OpenChatWorkHub(props: { directory: () => string | undefined }) 
     const token = ++generation
     try {
       const sessions = await sdk.api.session.list({ directory, limit: 100 })
-      const found = sessions.data.filter(s => s.title?.startsWith(prefix))
-      const all = await sdk.api.experimental.job.list()
+      const found = sessions.data.filter(s => s.location.directory === directory && (s.metadata?.openchatWork === true || s.title?.startsWith(prefix)))
+      const [all, active, permissions] = await Promise.all([sdk.api.experimental.job.list(), sdk.api.session.active(), sdk.api.permission.request.list({ location: { directory } })])
       if (generation !== token || props.directory() !== directory) return
-      setRuns(found.map(s => ({ id: s.id, title: s.title ?? s.id, outcome: s.outcome, time: s.time })))
+      setRuns(found.map(s => ({ id: s.id, title: s.title ?? s.id, outcome: s.outcome, time: s.time, model: s.model, running: !!active[s.id], approvals: permissions.data.filter(p => p.sessionID === s.id).length })))
       setJobs(all.filter(j => found.some(s => s.id === j.sessionID)))
     } catch { if (generation === token) setStatus(ar() ? "تعذر تحديث المهام" : "Could not refresh tasks") }
   }
   createEffect(() => {
     props.directory()
     ++generation
-    setRuns([]); setJobs([]); setReview(undefined); setStop(undefined)
+    setRuns([]); setJobs([]); setReview(undefined); setStop(undefined); setContinueRun(undefined); setReport(undefined)
     if (!open()) return
     void refresh()
     const timer = setInterval(() => void refresh(), 5000)
@@ -63,7 +99,7 @@ export function OpenChatWorkHub(props: { directory: () => string | undefined }) 
       if (!taskModelAvailable(choice, catalog.data.filter(m => m.enabled).map(m => ({ id: m.id, provider: { id: m.providerID } })))) throw Error("Model unavailable")
       if (directory !== props.directory()) throw Error("Workspace changed")
       const model = { providerID: choice.providerID, id: choice.modelID }
-      const session = await sdk.api.session.create({ location: { directory }, title: prefix + text.slice(0, 80), model })
+      const session = await sdk.api.session.create({ location: { directory }, title: prefix + text.slice(0, 80), model, metadata: { openchatWork: true, task: kind } })
       id = session.id
       if (session.model?.id !== model.id || session.model?.providerID !== model.providerID || directory !== props.directory()) throw Error("Model not confirmed")
       await sdk.api.session.prompt({ sessionID: session.id, text: taskStarter(kind, ar() ? "ar" : "en") + text })
@@ -93,9 +129,13 @@ export function OpenChatWorkHub(props: { directory: () => string | undefined }) 
       <button type="button" class={button} disabled={!ready() || !preferred() || !goal().trim() || !props.directory() || busy()} onClick={() => { const directory = props.directory(), choice = preferred(); if (directory && choice) setReview({ directory, providerID: choice.providerID, modelID: choice.modelID }) }}>{ar() ? "مراجعة المهمة" : "Review task"}</button>
       <Show when={review()}><p class="text-xs">{ar() ? "سيُرسل الهدف إلى النموذج المحدد وقد تُحسب تكاليف المزود. تبقى صلاحيات الأدوات بيد المحرك." : "The goal will be sent to the selected model; provider charges may apply. Engine permissions still apply."}</p><div class="flex gap-2"><button type="button" class={button} onClick={() => void launch()}>{ar() ? "ابدأ المهمة" : "Start task"}</button><button type="button" class={button} onClick={() => setReview(undefined)}>{ar() ? "إلغاء" : "Cancel"}</button></div></Show>
       <button type="button" class={button} disabled={busy() || !props.directory()} onClick={() => void refresh()}>{ar() ? "تحديث المهام" : "Refresh tasks"}</button>
-      <For each={runs()} fallback={<p class="text-xs">{ar() ? "لا توجد مهام ظاهرة" : "No tasks shown"}</p>}>{run => <div class="rounded-lg border border-v2-border-border-muted p-2 text-xs flex flex-col gap-1"><bdi>{run.title}</bdi><bdi>{run.id}</bdi><span>{run.outcome ?? (ar() ? "راجع المحادثة للحالة" : "See conversation for status")}</span><button type="button" class={button} disabled={busy()} onClick={() => setStop({ id: run.id, job: false })}>{ar() ? "طلب إيقاف المحادثة" : "Request session stop"}</button>
+      <For each={runs()} fallback={<p class="text-xs">{ar() ? "لا توجد مهام ظاهرة" : "No tasks shown"}</p>}>{run => <div class="rounded-lg border border-v2-border-border-muted p-2 text-xs flex flex-col gap-1"><bdi>{run.title}</bdi><bdi>{run.id}</bdi><span>{run.running ? (ar() ? "قيد التنفيذ" : "Running") : run.outcome ?? (ar() ? "خامل أو غير مكتمل" : "Idle or incomplete")}</span>
+        <Show when={run.approvals > 0}><span>{ar() ? "طلبات موافقة معلقة" : "Pending approvals"}: {run.approvals}</span></Show>
+        <div class="flex flex-wrap gap-2"><button type="button" class={button} onClick={() => tabs.previewSession({ server: server.key, sessionId: run.id })}>{ar() ? "فتح المحادثة والموافقات" : "Open conversation and approvals"}</button><button type="button" class={button} disabled={busy()} onClick={() => void readReport(run)}>{ar() ? "آخر المخرجات" : "Recent output"}</button><button type="button" class={button} disabled={busy() || !run.model} onClick={() => { setContinueRun(run); setFollowup("") }}>{ar() ? "متابعة المهمة" : "Continue task"}</button></div><button type="button" class={button} disabled={busy()} onClick={() => setStop({ id: run.id, job: false })}>{ar() ? "طلب إيقاف المحادثة" : "Request session stop"}</button>
         <For each={jobs().filter(j => j.sessionID === run.id)}>{j => <div class="flex flex-wrap items-center gap-2"><bdi>{j.title ?? j.kind} · {j.status}</bdi><Show when={j.status === "running"}><button type="button" class={button} disabled={busy()} onClick={() => setStop({ id: j.id, job: true })}>{ar() ? "إيقاف العمل" : "Stop job"}</button></Show></div>}</For>
       </div>}</For>
+      <Show when={continueRun()}>{run => <section class="rounded-lg border border-v2-border-border-muted p-2 flex flex-col gap-2"><p class="text-xs">{ar() ? "متابعة المحادثة نفسها بالنموذج التالي؛ لا إعادة تشغيل تلقائية للأوامر السابقة." : "Continue the same conversation with this model; no automatic replay of previous commands."} <bdi>{run().model?.providerID} / {run().model?.id}</bdi></p><textarea class={field} rows={3} maxLength={16000} value={followup()} onInput={e => setFollowup(e.currentTarget.value)} /><div class="flex gap-2"><button type="button" class={button} disabled={busy() || !followup().trim()} onClick={() => void resume()}>{ar() ? "تأكيد المتابعة" : "Confirm continuation"}</button><button type="button" class={button} onClick={() => setContinueRun(undefined)}>{ar() ? "إلغاء" : "Cancel"}</button></div></section>}</Show>
+      <Show when={report()}>{value => <section class="rounded-lg border border-v2-border-border-muted p-2 text-xs"><bdi>{value().id}</bdi><pre class="max-h-72 overflow-auto whitespace-pre-wrap break-words" dir="auto">{value().text || (ar() ? "لا توجد مخرجات نصية حديثة" : "No recent text output")}</pre><button type="button" class={button} onClick={() => setReport(undefined)}>{ar() ? "إغلاق" : "Close"}</button></section>}</Show>
       <Show when={stop()}><div class="flex gap-2"><button type="button" class={button} onClick={() => void cancel()}>{ar() ? "تأكيد الإيقاف" : "Confirm stop"}</button><button type="button" class={button} onClick={() => setStop(undefined)}>{ar() ? "إلغاء" : "Cancel"}</button></div></Show>
       <p role="status" class="text-xs">{status()}</p>
     </div>
