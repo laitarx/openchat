@@ -2,6 +2,8 @@ import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
 import { useDialog } from "@opencode/ui/context/dialog"
 import { useLanguage } from "@/runtime/i18n/language"
 import { useData } from "@/runtime/server/current"
+import { usePluginHost } from "@/runtime/plugin/host"
+import { BuiltinCommand } from "@opencode/plugin/gui/builtin"
 import { DialogMcp } from "@/providers/connect/mcp-dialog"
 import { OpenChatRecordAudio } from "./record-audio"
 import { OpenChatPluginDirectory } from "./plugin-directory"
@@ -29,6 +31,9 @@ export function OpenChatTools(props: { directory: () => string | undefined }) {
   const language = useLanguage()
   const dialog = useDialog()
   const data = useData()
+  const host = usePluginHost()
+  const nativeCommand = (plugin: string, id: string) => host.items(BuiltinCommand).find(item => item.plugin === plugin && item.value.id === id && item.value.enabled !== false)?.value
+  const ar = () => language.locale() === "ar"
   const labels = () => copy[language.locale() === "ar" ? "ar" : "en"]
   const [opened, setOpened] = createSignal(false)
   const [state, setState] = createSignal<"idle" | "loading" | "error" | "ready">("idle")
@@ -71,6 +76,14 @@ export function OpenChatTools(props: { directory: () => string | undefined }) {
       <section aria-label={labels().title} class="mt-3 flex flex-col gap-3">
         <p class="text-xs leading-5 text-v2-text-text-muted">{labels().help}</p>
         <div><button type="button" class={button} onClick={() => void dialog.push(() => <OpenChatRecordAudio />)}>{language.locale() === "ar" ? "تسجيل الصوت محليًا" : "Record audio locally"}</button></div>
+        <section class="rounded-lg border border-v2-border-border-muted p-3 flex flex-col gap-2">
+          <span class="text-sm font-medium">{ar() ? "المتصفح والملفات الأصلية" : "Native browser and files"}</span>
+          <p class="text-xs">{ar() ? "استخدم متصفح OpenCode المدمج في تطبيق سطح المكتب، وعارض ملفات Word وExcel وPowerPoint من مستعرض الملفات. افتح محادثة أولًا؛ متصفح Playwright MCP اختياري ومنفصل." : "Use OpenCode's native desktop browser and the Word, Excel and PowerPoint viewers in its file browser. Open a conversation first; optional Playwright MCP is separate."}</p>
+          <div class="flex flex-wrap gap-2">
+            <button type="button" class={button} disabled={!nativeCommand("browser", "open")} onClick={() => nativeCommand("browser", "open")?.run()}>{ar() ? "فتح المتصفح المدمج" : "Open native browser"}</button>
+            <button type="button" class={button} disabled={!nativeCommand("file", "browse")} onClick={() => nativeCommand("file", "browse")?.run()}>{ar() ? "فتح ملفات Office ومساحة العمل" : "Open Office and workspace files"}</button>
+          </div>
+        </section>
         <OpenChatSkillAuthor directory={props.directory} />
         <OpenChatWorkHub directory={props.directory} />
         <OpenChatArtifactStudio directory={props.directory} />

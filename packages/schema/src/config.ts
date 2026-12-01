@@ -122,6 +122,7 @@ export class Info extends Schema.Class<Info>("Config.Info")({
 
 export const Patch = Schema.Struct({
   shell: Schema.optional(Schema.NullOr(Schema.String)),
+  openchat_artifacts: Schema.optional(Schema.Boolean),
   openchat_skill_remove: Schema.optional(Schema.Struct({ name: Schema.String, manifest: Schema.String })),
   openchat_skill_install: Schema.optional(Schema.Struct({ name: Schema.String, description: Schema.String, instructions: Schema.String })),
   openchat_mcp_add: Schema.optional(Schema.Struct({ name: Schema.String, url: Schema.String })),

@@ -30,6 +30,16 @@ export function OpenChatArtifactStudio(props: { directory: () => string | undefi
   const [showRevisions, setShowRevisions] = createSignal(false)
   const [removeFile, setRemoveFile] = createSignal<string>()
   const [dirty, setDirty] = createSignal(false)
+  const [enableReview, setEnableReview] = createSignal(false)
+  async function enableArtifacts() {
+    if (!enableReview() || busy()) return
+    setBusy(true); setEnableReview(false)
+    try {
+      await sdk.api.experimental.config.update({ openchat_artifacts: true })
+      setStatus(ar() ? "حُفظ تفعيل Artifacts؛ حدّث المكتبة بعد تطبيق إعداد الخادم" : "Artifacts setting saved; refresh the library after configuration reload")
+    } catch { setStatus(ar() ? "تعذر تفعيل Artifacts" : "Could not enable artifacts") }
+    finally { setBusy(false) }
+  }
   const [designTitle, setDesignTitle] = createSignal("Design")
   const [designBG, setDesignBG] = createSignal("#EDE6FF")
   const [designFG, setDesignFG] = createSignal("#4B1D99")
@@ -118,6 +128,7 @@ export function OpenChatArtifactStudio(props: { directory: () => string | undefi
     <summary class="cursor-pointer text-sm font-medium">Artifacts · Design · Office</summary>
     <div class="mt-2 flex flex-col gap-2">
       <p class="text-xs">{ar() ? "مكتبة ملفات نصية محلية على الخادم، مع قوالب مستندات وجداول وعروض وتصميم SVG ومواقع. محرر مصدر، وليس محرر Office أصليًا. المعاينة نصية فقط ولا تشغّل الكود." : "Local server text-artifact library with document, CSV, slide, SVG and site templates. Source editor, not native Office editing. Preview is text-only; code is not executed."}</p>
+      <div class="flex flex-wrap gap-2"><button class={button} type="button" disabled={busy()} onClick={() => setEnableReview(true)}>{ar() ? "تفعيل مكتبة Artifacts على الخادم" : "Enable server artifact library"}</button><Show when={enableReview()}><p class="text-xs">{ar() ? "سيُحفظ الإعداد لجميع مشاريع هذا الخادم. سيظل اختيار المزود والصلاحيات تحت تحكم المحرك." : "This setting applies to all server projects. Provider choice and permissions remain controlled by the engine."}</p><button class={button} type="button" disabled={busy()} onClick={() => void enableArtifacts()}>{ar() ? "تأكيد التفعيل" : "Confirm enable"}</button><button class={button} type="button" onClick={() => setEnableReview(false)}>{ar() ? "إلغاء" : "Cancel"}</button></Show></div>
       <div class="flex flex-wrap gap-2"><button class={button} type="button" disabled={busy()} onClick={() => void refresh()}>{ar() ? "تحميل المكتبة" : "Load library"}</button><For each={Object.keys(templates) as (keyof typeof templates)[]}>{kind => <button class={button} type="button" disabled={busy() || dirty()} onClick={() => template(kind)}>{kind}</button>}</For></div>
       <input class={field} value={search()} onInput={e => setSearch(e.currentTarget.value)} placeholder={ar() ? "البحث في المكتبة" : "Search library"} /><label class="text-xs flex items-center gap-2"><input type="checkbox" checked={showRevisions()} onChange={e => setShowRevisions(e.currentTarget.checked)} />{ar() ? "عرض الإصدارات المحفوظة" : "Show saved revisions"}</label>
       <For each={items().filter(i => (showRevisions() || !i.title.startsWith("Revision · ")) && i.title.toLowerCase().includes(search().trim().toLowerCase()))}>{item => <button type="button" class={button} disabled={dirty() || busy()} onClick={() => void load(item)}><bdi>{item.title}</bdi></button>}</For>

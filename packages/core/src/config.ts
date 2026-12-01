@@ -526,7 +526,7 @@ export const layer = (options?: Options) =>
         function* (patch: Patch) {
           const directory = initial.global ?? AbsolutePath.make(globalService.config)
           if (patch.openchat_skill_remove) {
-            if (patch.shell !== undefined || patch.openchat_mcp_add || patch.openchat_mcp_manage || patch.openchat_skill_install)
+            if (patch.shell !== undefined || patch.openchat_mcp_add || patch.openchat_mcp_manage || patch.openchat_skill_install || patch.openchat_artifacts !== undefined)
               return yield* Effect.die(new Error("Remove skill separately"))
             const { name, manifest } = patch.openchat_skill_remove
             yield* Effect.tryPromise({
@@ -558,7 +558,7 @@ export const layer = (options?: Options) =>
             return
           }
           if (patch.openchat_skill_install) {
-            if (patch.shell !== undefined || patch.openchat_mcp_add || patch.openchat_mcp_manage)
+            if (patch.shell !== undefined || patch.openchat_mcp_add || patch.openchat_mcp_manage || patch.openchat_artifacts !== undefined)
               return yield* Effect.die(new Error("Install skill separately"))
             const draft = patch.openchat_skill_install
             yield* Effect.tryPromise({
@@ -599,6 +599,11 @@ export const layer = (options?: Options) =>
                 throw new Error("Invalid global configuration; refusing to overwrite")
               const options = { formattingOptions: { tabSize: 2, insertSpaces: true } }
               let next = text
+              if (patch.openchat_artifacts !== undefined) {
+                if (patch.openchat_mcp_add || patch.openchat_mcp_manage || patch.shell !== undefined) throw new Error("Set artifacts separately")
+                if (document.experimental !== undefined && !isRecord(document.experimental)) throw new Error("Invalid experimental config")
+                next = applyEdits(next, modify(next, ["experimental", "artifacts"], patch.openchat_artifacts, options))
+              }
               if (patch.shell !== undefined)
                 next = applyEdits(next, modify(next, ["shell"], patch.shell ?? undefined, options))
               if (patch.openchat_mcp_add) {

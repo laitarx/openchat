@@ -2100,7 +2100,7 @@ export function make(options: ClientOptions) {
             {
               method: "PATCH",
               path: `/api/experimental/config`,
-              body: { openchat_skill_remove: input["openchat_skill_remove"], openchat_skill_install: input["openchat_skill_install"], shell: input["shell"], openchat_mcp_add: input["openchat_mcp_add"], openchat_mcp_manage: input["openchat_mcp_manage"] },
+              body: { openchat_artifacts: input["openchat_artifacts"], openchat_skill_remove: input["openchat_skill_remove"], openchat_skill_install: input["openchat_skill_install"], shell: input["shell"], openchat_mcp_add: input["openchat_mcp_add"], openchat_mcp_manage: input["openchat_mcp_manage"] },
               successStatus: 204,
               declaredStatuses: [400, 401, 404],
               empty: true,
