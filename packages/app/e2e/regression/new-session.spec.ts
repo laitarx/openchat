@@ -1666,6 +1666,24 @@ async function expectToken(element: Locator, property: string, token: string) {
   await expect(element).toHaveCSS(property, color)
 }
 
+test("OpenChat: author a skill with manual invocation and export a real manifest", async ({ page }) => {
+  await openDraft(page, { name: "OpenChatSkillAuthor", seed: { locale: "en" } })
+  await page.getByText("Tools & integrations", { exact: true }).click()
+  const panel = page.locator('[data-slot="openchat-skill-author"]')
+  await panel.getByText("Create an agent skill", { exact: true }).click()
+  const save = panel.getByRole("button", { name: "Save SKILL.md", exact: true })
+  await expect(save).toBeDisabled()
+  await panel.getByRole("textbox", { name: "Skill identifier" }).fill("research-notes")
+  await panel.getByRole("textbox", { name: "When to use it" }).fill("Verify sources")
+  await panel.getByRole("textbox", { name: "Skill instructions" }).fill("Read primary sources and cite the evidence.")
+  await panel.getByText("Manifest preview", { exact: true }).click()
+  await expect(panel.locator("pre")).toContainText("disable-model-invocation: true")
+  await expect(panel.locator("pre")).toContainText("Read primary sources")
+  const download = page.waitForEvent("download")
+  await save.click()
+  expect((await download).suggestedFilename()).toBe("SKILL.md")
+})
+
 test("OpenChat: saved prompt library restores and inserts without sending", async ({ page }) => {
   const prompts: unknown[] = []
   const view = await openDraft(page, { name: "OpenChatPromptLibrary", seed: { locale: "en" }, onPrompt: (prompt) => void prompts.push(prompt) })

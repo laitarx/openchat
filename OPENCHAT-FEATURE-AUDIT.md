@@ -53,3 +53,11 @@ Product rule: preserve OpenCode as the application/agent runtime. Do not impleme
 5. Hosted compute, team identity, external real-time/specialist services and Office add-ins: separate implementation tracks with infrastructure/auth provider requirements.
 
 Do not collapse these rows into a misleading 100% completion number. The current primary score is the application rubric in OPENCHAT-APP-SCOPE.md; broaden acceptance gates to reflect the 30-section register without conflating model capability or external service availability.
+
+## Application UX completion batch (follow-up)
+
+- All 11 jobs in [preview run 46652341522](https://github.com/laitarx/openchat/actions/runs/46652341522) passed, including 86 focused tests, 22 browser smoke tests and 96 existing application regressions. This verifies the prior task preference fixes and the preceding implementation, not subsequent commits.
+- Added persistent global disabled remote MCP registration through the native config patch API, keeping JSONC comments and unrelated settings, rejecting duplicate names and unsafe endpoints. The global option explicitly applies to all projects on the selected server. Runtime registration remains separate. No account is linked and no permissions are granted by saving. Server integration regression added; current CI needed. Removal, persistent enable/disable and OAuth coverage remain separate.
+- Added searchable reusable prompt library, client-local per server, up to 50 templates, editable with conflict check, explicit removal, and insertion into empty drafts without automatic submission. Added unit and browser smoke regressions.
+- Added skill authoring with a saved draft, validation, preview, copy and actual SKILL.md export. Model autoinvocation is disabled in generated frontmatter. No script execution or automatic installation; native discovery/installation still separate. Added unit and browser export tests.
+- New development is not 100% acceptance: current changes need CI; real GUI use, complete Work, Office/Design, device sync, and other feature register rows remain open.

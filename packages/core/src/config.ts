@@ -3,6 +3,7 @@ export * as Config from "./config.js"
 import { makeLocationNode } from "@opencode/util/effect/app-node"
 import path from "path"
 import { isDeepStrictEqual } from "node:util"
+import { isRecord } from "@opencode/util/record"
 import { applyEdits, modify, type ParseError, parse } from "jsonc-parser"
 import { Context, Effect, FiberHandle, FiberMap, Layer, Option, PubSub, Ref, Schema, Semaphore, Stream } from "effect"
 import { Directory, Document, Info, type Patch, type Entry, Event } from "@opencode/schema/config"
@@ -530,8 +531,8 @@ export const layer = (options?: Options) =>
           const updated = yield* Effect.try({
             try: () => {
               const errors: ParseError[] = []
-              const document = parse(text, errors, { allowTrailingComma: true })
-              if (errors.length || !document || typeof document !== "object" || Array.isArray(document))
+              const document: unknown = parse(text, errors, { allowTrailingComma: true })
+              if (errors.length || !isRecord(document))
                 throw new Error("Invalid global configuration; refusing to overwrite")
               const options = { formattingOptions: { tabSize: 2, insertSpaces: true } }
               let next = text
@@ -540,16 +541,17 @@ export const layer = (options?: Options) =>
               if (patch.openchat_mcp_add) {
                 const { name, url } = patch.openchat_mcp_add
                 const endpoint = new URL(url)
-                if (!/^openchat_[a-z][a-z0-9_]{0,79}$/.test(name) || url.length > 500 ||
+                if (!/^openchat_[a-z][a-z0-9_]{0,79}$/.test(name) || url.length > 500 || /[{}\s]/u.test(url) ||
                     endpoint.protocol !== "https:" || endpoint.username || endpoint.password || endpoint.hash ||
                     (endpoint.search && endpoint.href !== "https://mcp.supabase.com/mcp?read_only=true"))
                   throw new Error("Invalid disabled remote MCP registration")
-                if (Object.hasOwn(document.mcp?.servers ?? {}, name) ||
+                const mcp = document.mcp
+                if (mcp !== undefined && !isRecord(mcp)) throw new Error("Invalid existing MCP configuration")
+                const servers = mcp?.servers
+                if (servers !== undefined && !isRecord(servers)) throw new Error("Invalid existing MCP server configuration")
+                if (Object.hasOwn(servers ?? {}, name) ||
                     configs.some((entry) => entry.type === "document" && Object.hasOwn(entry.info.mcp?.servers ?? {}, name)))
                   throw new Error("MCP name already exists; refusing to replace")
-                if (document.mcp !== undefined && (!document.mcp || typeof document.mcp !== "object" || Array.isArray(document.mcp)) ||
-                    document.mcp?.servers !== undefined && (!document.mcp.servers || typeof document.mcp.servers !== "object" || Array.isArray(document.mcp.servers)))
-                  throw new Error("Invalid existing MCP configuration")
                 next = applyEdits(next, modify(next, ["mcp", "servers", name], {
                   type: "remote", url, disabled: true, protocol: "auto",
                 }, options))
